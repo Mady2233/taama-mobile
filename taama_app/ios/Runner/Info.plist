@@ -47,5 +47,9 @@
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Taama a besoin de ta position pour t'indiquer les chauffeurs les plus proches et estimer tes trajets.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Taama a besoin de l'appareil photo pour photographier ta pièce d'identité.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Taama a besoin de ta galerie pour choisir la photo de ta pièce d'identité.</string>
 </dict>
 </plist>
