@@ -6,10 +6,16 @@
 
 /// Courses terminées d'une période et ce qu'elles ont rapporté.
 class TotalGains {
-  const TotalGains({required this.courses, required this.total});
+  const TotalGains({required this.courses, required this.total, this.promosARecevoir = 0});
 
   final int courses;
+
+  /// Ce que le chauffeur a encaissé (promos déduites).
   final int total;
+
+  /// Promos de ces courses que Taama doit encore lui rembourser ; 0 avec un
+  /// serveur d'avant ce champ.
+  final int promosARecevoir;
 
   /// Gain moyen par course, arrondi ; null sans course.
   int? get moyenne => courses == 0 ? null : (total / courses).round();
@@ -17,7 +23,11 @@ class TotalGains {
   static TotalGains depuisJson(Object? brut) {
     if (brut is! Map) return const TotalGains(courses: 0, total: 0);
     int entier(Object? v) => v is num ? v.toInt() : 0;
-    return TotalGains(courses: entier(brut['courses']), total: entier(brut['total']));
+    return TotalGains(
+      courses: entier(brut['courses']),
+      total: entier(brut['total']),
+      promosARecevoir: entier(brut['promos_a_recevoir']),
+    );
   }
 }
 

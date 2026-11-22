@@ -1,6 +1,8 @@
 // lib/screens/gains_screen.dart
 //
-// « Mes gains » : ce que le chauffeur a gagné aujourd'hui, cette semaine
+// « Gains des courses (hors livraisons) » : ce que le chauffeur a gagné
+// avec ses courses (les livraisons viendront dans une prochaine version)
+// aujourd'hui, cette semaine
 // (jour par jour, du lundi au dimanche) et depuis le début, puis ses
 // dernières courses avec le gain de chacune. Totaux calculés par le serveur
 // (chauffeur/gains/) ; courses lues dans « Mes courses ». En espèces, le
@@ -105,7 +107,18 @@ class _EcranGainsState extends State<EcranGains> {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         foregroundColor: CouleursTaama.indigo,
-        title: const Text('Mes gains', style: TextStyle(fontWeight: FontWeight.w800)),
+        // Libellé complet : aucun chauffeur ne doit croire à un total
+        // livraisons comprises.
+        title: const Text.rich(
+          TextSpan(children: [
+            TextSpan(text: 'Gains des courses'),
+            TextSpan(
+              text: '\n(hors livraisons)',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: CouleursTaama.grisTexte),
+            ),
+          ]),
+          style: TextStyle(fontWeight: FontWeight.w800, height: 1.15),
+        ),
       ),
       body: _chargement
           ? const Center(child: CircularProgressIndicator(color: CouleursTaama.terreCuite))
@@ -139,7 +152,9 @@ class _EcranGainsState extends State<EcranGains> {
                     const SizedBox(height: 14),
                     const Text(
                       'En espèces, tu gardes tout le prix : Taama ne prélève rien. '
-                      'Payée dans l’app, une course compte ce que tu reçois après commission.',
+                      'Payée dans l’app, une course compte ce que tu reçois après commission. '
+                      'Les promos des clients te sont remboursées à part par Taama. '
+                      'Les livraisons ne sont pas encore comptées ici.',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, height: 1.4, color: CouleursTaama.grisTexte),
                     ),
@@ -275,6 +290,32 @@ class _CarteMontant extends StatelessWidget {
                 _Puce(icone: Icons.trending_up_rounded, texte: '${formaterFcfa(moyenne)} par course'),
             ],
           ),
+          // Promos des clients : pas dans le montant encaissé, Taama les
+          // rembourse à part.
+          if (t.promosARecevoir > 0) ...[
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: CouleursTaama.or.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: CouleursTaama.or.withValues(alpha: 0.5)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.card_giftcard_rounded, size: 18, color: CouleursTaama.or),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Promos à recevoir de Taama :\u00a0${formaterFcfa(t.promosARecevoir)}',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

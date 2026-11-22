@@ -948,7 +948,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
         },
         itemBuilder: (context) => [
           _entreeMenu('profil', Icons.person_rounded, 'Mon profil'),
-          _entreeMenu('gains', Icons.bar_chart_rounded, 'Mes gains'),
+          _entreeMenu('gains', Icons.bar_chart_rounded, 'Gains des courses'),
           _entreeMenu('courses', Icons.receipt_long_rounded, 'Mes courses'),
           if (ConfigApp.paiementActif.value)
             _entreeMenu('portefeuille', Icons.account_balance_wallet_rounded,
@@ -2026,7 +2026,7 @@ class _CarteGains extends StatelessWidget {
             children: [
               const Expanded(
                 child: Text(
-                  'GAINS DU JOUR',
+                  'GAINS DES COURSES DU JOUR',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,

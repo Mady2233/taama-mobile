@@ -7,15 +7,17 @@ import 'package:taama_conducteur/models/course_historique.dart';
 import 'package:taama_conducteur/models/gains_chauffeur.dart';
 import 'package:taama_conducteur/screens/gains_screen.dart';
 import 'package:taama_conducteur/services/api_service.dart';
+import 'package:taama_conducteur/utils/format.dart';
 
 final _mercredi = DateTime(2026, 11, 18, 18);
 
 Map<String, dynamic> _reponse() => {
-      'aujourdhui': {'date': '2026-11-18', 'courses': 3, 'total': 4500},
+      'aujourdhui': {'date': '2026-11-18', 'courses': 3, 'total': 4500, 'promos_a_recevoir': 300},
       'semaine': {
         'debut': '2026-11-16',
         'courses': 7,
         'total': 9800,
+        'promos_a_recevoir': 800,
         'jours': [
           for (final (i, total) in [2000, 3300, 4500, 0, 0, 0, 0].indexed)
             {'date': '2026-11-${16 + i}', 'courses': total == 0 ? 0 : 2 + (i == 2 ? 1 : 0), 'total': total},
@@ -44,6 +46,11 @@ void main() {
       expect((g.total.courses, g.total.total), (120, 186000));
       expect(g.jours.map((j) => j.gains.total), [2000, 3300, 4500, 0, 0, 0, 0]);
       expect(g.jours.first.date, DateTime(2026, 11, 16));
+    });
+
+    test('promos à recevoir : lues, 0 avec un serveur d’avant ce champ', () {
+      final g = GainsChauffeur.depuisJson(_reponse())!;
+      expect((g.aujourdhui.promosARecevoir, g.semaine.promosARecevoir, g.total.promosARecevoir), (300, 800, 0));
     });
 
     test('moyenne par course : arrondie, rien sans course', () {
@@ -100,6 +107,19 @@ void main() {
       expect(find.text('DEPUIS LE DÉBUT'), findsOneWidget);
       expect(find.text('186 000 F'), findsOneWidget);
       expect(find.text('120 courses'), findsOneWidget);
+    });
+
+    testWidgets('titre « hors livraisons », promos à recevoir à part du montant encaissé', (tester) async {
+      await afficher(tester);
+      expect(find.textContaining('Gains des courses', findRichText: true), findsOneWidget);
+      expect(find.textContaining('(hors livraisons)', findRichText: true), findsOneWidget);
+      expect(find.text('Promos à recevoir de Taama :\u00a0${formaterFcfa(300)}'), findsOneWidget);
+      await tester.tap(find.text('Semaine'));
+      await tester.pumpAndSettle();
+      expect(find.text('Promos à recevoir de Taama :\u00a0${formaterFcfa(800)}'), findsOneWidget);
+      await tester.tap(find.text('Total'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Promos à recevoir'), findsNothing, reason: 'rien à recevoir : pas de ligne');
     });
 
     testWidgets('graphique : aujourd’hui choisi d’avance, toucher un jour montre son montant', (tester) async {
