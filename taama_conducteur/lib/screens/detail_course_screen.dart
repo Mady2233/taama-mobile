@@ -47,6 +47,7 @@ class EcranDetailCourse extends StatelessWidget {
           _Bloc(titre: 'Quand', lignes: [
             _Ligne('Commandée', dateHeureComplete(c.creeLe)),
             if (c.accepteLe != null) _Ligne('Acceptée', 'à ${heureMinute(c.accepteLe!)}'),
+            if (c.termineLe != null) _Ligne('Terminée', dateHeureComplete(c.termineLe!)),
           ]),
           _Bloc(titre: 'Trajet', lignes: [
             if (c.quartierDepart != null) _Ligne('Départ', c.quartierDepart!),

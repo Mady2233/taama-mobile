@@ -529,7 +529,7 @@ class _LigneCourse extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${libelleJour(course.creeLe, maintenant: maintenant)} · ${heureMinute(course.creeLe)}',
+                  '${libelleJour(course.moment, maintenant: maintenant)} · ${heureMinute(course.moment)}',
                   style: const TextStyle(fontSize: 12.5, color: CouleursTaama.grisTexte),
                 ),
               ],

@@ -76,10 +76,11 @@ class EcranMesCourses extends StatelessWidget {
     final lignes = <Widget>[];
     String? jourCourant;
     for (final course in courses) {
-      final jour = cleJour(course.creeLe);
+      // Le jour de sa fin, comme les totaux du serveur (et « Mes gains »).
+      final jour = course.jour ?? cleJour(course.moment);
       if (jour != jourCourant) {
         jourCourant = jour;
-        lignes.add(_EnTeteJour(jour: course.creeLe, total: totaux[jour]));
+        lignes.add(_EnTeteJour(jour: DateTime.tryParse(jour) ?? course.moment, total: totaux[jour]));
       }
       lignes.add(_LigneCourse(course: course, onTap: () => onOuvrir(course)));
     }
@@ -140,7 +141,7 @@ class _LigneCourse extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final trajet = [course.quartierDepart, course.quartierDestination].whereType<String>().join(' → ');
-    final sousTitre = [heureMinute(course.creeLe), if (trajet.isNotEmpty) trajet].join(' · ');
+    final sousTitre = [heureMinute(course.moment), if (trajet.isNotEmpty) trajet].join(' · ');
     final prix = course.prix;
     final etat = course.annulee
         ? (course.annuleePar == 'chauffeur' ? 'Annulée par toi' : 'Annulée par le client')

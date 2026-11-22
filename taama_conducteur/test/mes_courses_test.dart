@@ -123,6 +123,25 @@ void main() {
       await t.tap(find.text('Voir les courses plus anciennes'));
       expect(actions, ['ouvrir 7', 'suite']);
     });
+
+    testWidgets('commandée avant minuit, terminée après : sous le jour de sa fin, avec son total', (t) async {
+      final nuit = CourseHistorique.depuisJson(_brut(extra: {
+        'cree_le': '2026-11-22T23:50:00+00:00',
+        'termine_le': '2026-11-23T00:20:00+00:00',
+        'jour': '2026-11-23',
+      }))!;
+      expect(nuit.moment, DateTime.parse('2026-11-23T00:20:00+00:00').toLocal());
+      await ouvrir(t, courses: [nuit], totaux: {'2026-11-23': const TotalJour(1, 1650)});
+      expect(find.text('1 course · ${formaterFcfa(1650)}'), findsOneWidget);
+      expect(find.text(libelleJour(DateTime(2026, 11, 23))), findsOneWidget);
+    });
+
+    testWidgets('serveur d’avant « jour » : rangée par sa commande, comme avant', (t) async {
+      final course = CourseHistorique.depuisJson(_brut())!;
+      expect((course.termineLe, course.jour), (null, null));
+      await ouvrir(t, courses: [course], totaux: {cleJour(course.creeLe): const TotalJour(1, 1650)});
+      expect(find.text('1 course · ${formaterFcfa(1650)}'), findsOneWidget);
+    });
   });
 
   group('détail', () {

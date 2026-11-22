@@ -38,6 +38,8 @@ class CourseHistorique {
     required this.prix,
     required this.modePaiement,
     this.accepteLe,
+    this.termineLe,
+    this.jour,
     this.distanceKm,
     this.typeTransport,
     this.categorie,
@@ -56,6 +58,18 @@ class CourseHistorique {
   final String statut;
   final DateTime creeLe;
   final DateTime? accepteLe;
+
+  /// Fin de la course ; null pour une course annulée, ou terminée avant que
+  /// le serveur n'enregistre cette date (non rétroactif).
+  final DateTime? termineLe;
+
+  /// Jour (heure de Bamako, « 2026-11-23 ») sous lequel ranger la course,
+  /// donné par le serveur : celui de sa fin, sinon de sa commande. Null avec
+  /// un serveur d'avant ce champ.
+  final String? jour;
+
+  /// Moment qui situe la course dans la liste : sa fin, sinon sa commande.
+  DateTime get moment => termineLe ?? creeLe;
   final String destination;
   final double? distanceKm;
   final String? typeTransport;
@@ -103,6 +117,8 @@ class CourseHistorique {
       statut: statut,
       creeLe: creeLe,
       accepteLe: DateTime.tryParse(brut['accepte_le']?.toString() ?? '')?.toLocal(),
+      termineLe: DateTime.tryParse(brut['termine_le']?.toString() ?? '')?.toLocal(),
+      jour: texte(brut['jour']),
       destination: texte(brut['destination']) ?? 'Destination',
       distanceKm: reel(brut['distance_km']),
       typeTransport: texte(brut['type_transport']),
