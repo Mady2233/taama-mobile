@@ -1,1 +1,18 @@
-*.sh text eol=lf
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.wav binary
+*.mp3 binary
+*.caf binary
+*.zip binary
+*.jar binary
+*.jks binary
+*.keystore binary
+*.p12 binary
+*.pdf binary
