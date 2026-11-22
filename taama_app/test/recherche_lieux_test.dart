@@ -3,6 +3,7 @@
 // un point deviné par le géocodage.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:taama_app/donnees/carte_bamako.dart';
 import 'package:taama_app/screens/recherche_screen.dart';
 import 'package:taama_app/services/recherche_lieux.dart';
 import 'package:taama_app/widgets/champ_adresse_lieu.dart';
@@ -216,6 +217,15 @@ void main() {
       expect(lieuExact('zzzzzz'), isNull);
       expect(lieuExact('  '), isNull);
     });
+  });
+
+  test('chaque catégorie de repère a son libellé, jamais « null »', () {
+    for (final categorie in CategorieRepere.values) {
+      expect(libellesCategorie[categorie], isNotNull, reason: '$categorie');
+    }
+    for (final lieu in rechercherLieux('badala')) {
+      expect(lieu.detail, isNot(contains('null')), reason: lieu.nom);
+    }
   });
 
   test('géocodage d’une saisie libre limité au Grand Bamako', () {

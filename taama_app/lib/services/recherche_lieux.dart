@@ -140,19 +140,33 @@ enum _Rapport {
   deuxFautes,
 }
 
-const Map<CategorieRepere, String> _libellesCategorie = {
+/// Une entrée par catégorie (test/recherche_lieux_test.dart le vérifie) :
+/// sans elle, la suggestion affichait « null · quartier ».
+const Map<CategorieRepere, String> libellesCategorie = {
   CategorieRepere.marche: 'Marché',
   CategorieRepere.hopital: 'Hôpital',
   CategorieRepere.gare: 'Gare routière',
   CategorieRepere.universite: 'Université',
   CategorieRepere.centreCommercial: 'Centre commercial',
   CategorieRepere.pont: 'Pont',
+  CategorieRepere.stade: 'Stade',
+  CategorieRepere.parc: 'Parc',
   CategorieRepere.clinique: 'Clinique',
   CategorieRepere.culte: 'Lieu de culte',
   CategorieRepere.carburant: 'Station-service',
   CategorieRepere.banque: 'Banque',
   CategorieRepere.police: 'Police',
+  CategorieRepere.hotel: 'Hôtel',
+  CategorieRepere.supermarche: 'Supermarché',
+  CategorieRepere.mairie: 'Mairie',
+  CategorieRepere.ambassade: 'Ambassade',
+  CategorieRepere.poste: 'Poste',
   CategorieRepere.pharmacie: 'Pharmacie',
+  CategorieRepere.ecole: 'École',
+  CategorieRepere.restaurant: 'Restaurant',
+  CategorieRepere.agence: 'Agence',
+  CategorieRepere.bureau: 'Bureau',
+  CategorieRepere.administration: 'Administration',
 };
 
 const Map<String, String> _accents = {
@@ -339,7 +353,7 @@ LieuTrouve _versLieu(_Entree e) {
   final quartier = _quartierLePlusProche(e.lat, e.lng);
   return LieuTrouve(
     nom: e.nom,
-    detail: '${_libellesCategorie[categorie]} · $quartier',
+    detail: '${libellesCategorie[categorie] ?? 'Repère'} · $quartier',
     adresse: '${e.nom}, $quartier',
     lat: e.lat,
     lng: e.lng,
