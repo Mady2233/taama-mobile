@@ -35,6 +35,19 @@ void main() {
     });
   });
 
+  group('libelleType', () {
+    test('BERLINE s’affiche VOITURE ; les autres types tels quels, en majuscules', () {
+      expect(libelleType({'type_vehicule': 'BERLINE'}), 'VOITURE');
+      expect(libelleType({'type_vehicule': 'MOTO'}), 'MOTO');
+      expect(libelleType({'type_vehicule': '4x4'}), '4X4');
+    });
+    test('type absent ou vide : rien', () {
+      expect(libelleType(null), isNull);
+      expect(libelleType({'type_vehicule': ''}), isNull);
+      expect(libelleType({'type_vehicule': null}), isNull);
+    });
+  });
+
   group('VehiculeVuDessus', () {
     Future<void> afficher(WidgetTester t, Widget w) =>
         t.pumpWidget(Directionality(textDirection: TextDirection.ltr, child: Center(child: w)));

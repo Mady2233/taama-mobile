@@ -53,7 +53,7 @@ class _EcranProfilChauffeurState extends State<EcranProfilChauffeur> {
   // Correspond à Chauffeur.TYPE_VEHICULE_CHOICES (backend).
   static const Map<String, String> _typesVehicule = {
     'MOTO': 'Moto',
-    'BERLINE': 'Berline',
+    'BERLINE': 'Voiture',
     '4X4': '4x4 / SUV',
     'TRICYCLE': 'Tricycle',
   };

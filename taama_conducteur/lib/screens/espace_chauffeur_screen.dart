@@ -38,6 +38,7 @@ import '../widgets/alerte_sonnerie.dart';
 import '../widgets/couche_carte_taama.dart';
 import '../widgets/dialogue_deconnexion.dart';
 import '../widgets/voile_deconnexion.dart';
+import '../widgets/illustration_vehicule.dart';
 import '../widgets/vehicule_vu_dessus.dart';
 import '../widgets/widget_avatar_conducteur.dart';
 import 'connexion_screen.dart';
@@ -898,7 +899,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
             ),
           ),
         ),
-        if (_libelleType(_profil) case final String type) ...[
+        if (libelleType(_profil) case final String type) ...[
           const SizedBox(width: 8),
           _PuceType(texte: type, estMoto: _profil?['type_vehicule'] == 'MOTO'),
         ],
@@ -1717,10 +1718,12 @@ class _ValeurAnimee extends StatelessWidget {
   );
 }
 
-/// « MOTO », « BERLINE », « 4X4 »… ; null si le type n'est pas renseigné.
-String? _libelleType(Map<String, dynamic>? profil) {
-  final type = profil?['type_vehicule']?.toString().trim() ?? '';
-  return type.isEmpty || type == 'null' ? null : type.toUpperCase();
+/// « MOTO », « VOITURE » (code BERLINE), « 4X4 »… ; null si le type n'est
+/// pas renseigné.
+String? libelleType(Map<String, dynamic>? profil) {
+  final type = profil?['type_vehicule']?.toString().trim().toUpperCase() ?? '';
+  if (type.isEmpty || type == 'NULL') return null;
+  return type == 'BERLINE' ? 'VOITURE' : type;
 }
 
 /// Type du véhicule, dans la barre du haut.
@@ -1789,18 +1792,20 @@ class _CarteVehicule extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 56,
+            width: 76,
             height: 56,
             alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
               color: CouleursTaama.sable,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: VehiculeVuDessus(
-              estMoto: profil['type_vehicule'] == 'MOTO',
-              // Vu de profil, comme garé : il tourne vers la droite.
-              cap: 3.141592653589793 / 2,
-              taille: 46,
+            // Son véhicule de profil ; climatisé : l'illustration Confort.
+            child: IllustrationVehicule(
+              genre: genreDuService(
+                profil['type_vehicule']?.toString() ?? '',
+                climatise: profil['climatisation'] == true,
+              ),
             ),
           ),
           const SizedBox(width: 12),

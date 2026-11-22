@@ -20,7 +20,7 @@ class _EcranInscriptionChauffeurState extends State<EcranInscriptionChauffeur> {
   final _modeleController = TextEditingController();
   final _plaqueController = TextEditingController();
   int? _typeSelectionne;
-  // Sous-type véhicule (BERLINE/4X4/TRICYCLE), uniquement pertinent quand
+  // Sous-type véhicule (BERLINE, affiché « Voiture » / 4X4 / TRICYCLE), uniquement pertinent quand
   // _typeSelectionne == Voiture — pour Moto, déduit automatiquement
   // (MOTO), pas besoin de redemander.
   String? _sousTypeVoiture;
@@ -33,7 +33,7 @@ class _EcranInscriptionChauffeurState extends State<EcranInscriptionChauffeur> {
   // sous-type "Voiture" — Moto n'a qu'une seule option (MOTO), pas besoin
   // de sélecteur séparé.
   static const List<(String valeur, String libelle, IconData icone)> _sousTypesVoiture = [
-    ('BERLINE', 'Berline', Icons.directions_car),
+    ('BERLINE', 'Voiture', Icons.directions_car),
     ('4X4', '4x4 / SUV', Icons.directions_car_filled),
     ('TRICYCLE', 'Tricycle', Icons.electric_rickshaw),
   ];
@@ -219,7 +219,7 @@ class _EcranInscriptionChauffeurState extends State<EcranInscriptionChauffeur> {
                   ),
                 );
               }),
-              // Sous-type (Berline/4x4/Tricycle) uniquement pour Voiture —
+              // Sous-type (Voiture/4x4/Tricycle) uniquement pour Voiture —
               // pour Moto, déduit automatiquement (un seul cas possible).
               if (_typeSelectionne != null && !_estMoto) ...[
                 const SizedBox(height: 8),
