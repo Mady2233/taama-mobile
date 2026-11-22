@@ -16,6 +16,7 @@ import '../../services/api_service.dart';
 import '../../services/config_app.dart';
 import '../../services/courses_en_cours.dart';
 import '../../services/location_service.dart';
+import '../../services/recherche_lieux.dart';
 import '../../services/routing_service.dart';
 import '../../theme/taama_theme.dart';
 import '../../utils/format.dart';
@@ -134,6 +135,7 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
   bool? _reponseContreOffre;
 
   LatLng? _positionDepart;
+  String _departAdresse = '';
   LatLng? _positionDestination;
   LatLng? _positionChauffeur;
   /// Glissement vers la dernière position : l'intervalle réel depuis la
@@ -255,6 +257,10 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
         );
       }
 
+      // Adresse du départ choisi (vide : la position du client), pour
+      // relancer la même course après « Aucun chauffeur trouvé ».
+      final departAdresse = demande['depart_adresse']?.toString().trim() ?? '';
+
       var destination = _positionDestination;
       final destLat = demande['destination_lat'];
       final destLng = demande['destination_lng'];
@@ -271,6 +277,7 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
         _prixEstime =
             prixRaw is int ? prixRaw : int.tryParse(prixRaw?.toString() ?? '');
         _positionDepart = depart;
+        _departAdresse = departAdresse;
         _positionDestination = destination;
         _paye = demande['paye'] as bool? ?? false;
         _annulationGratuiteSecondes = (demande['annulation_gratuite_secondes'] as num?)?.toInt();
@@ -582,6 +589,24 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
     }
   }
 
+  /// Même trajet que cette course : départ choisi (adresse et point de la
+  /// demande), ou « Ma position » si le client partait de chez lui ; jamais
+  /// le GPS à la place d'un départ choisi.
+  TrajetChoisi _trajetARelancer() {
+    final depart = _positionDepart;
+    final destination = _positionDestination;
+    return TrajetChoisi(
+      depart: _departAdresse.isNotEmpty && depart != null
+          ? PointTrajet.lieu(DestinationChoisie(_departAdresse, lat: depart.latitude, lng: depart.longitude))
+          : const PointTrajet.maPosition(),
+      // Point de la demande, même si c'était la position du client à
+      // l'aller : la destination ne bouge pas avec le téléphone.
+      destination: PointTrajet.lieu(
+        DestinationChoisie(widget.destination, lat: destination?.latitude, lng: destination?.longitude),
+      ),
+    );
+  }
+
   Future<void> _afficherAucunChauffeurTrouve() async {
     if (_aucunChauffeurAffiche) return;
     _aucunChauffeurAffiche = true;
@@ -606,13 +631,7 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
     if (!mounted) return;
     if (reessayer == true) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => EcranDemandeInstantanee(
-            destination: widget.destination,
-            destinationLat: _positionDestination?.latitude,
-            destinationLng: _positionDestination?.longitude,
-          ),
-        ),
+        MaterialPageRoute(builder: (_) => EcranDemandeInstantanee(trajet: _trajetARelancer())),
       );
     } else {
       Navigator.of(context).popUntil((route) => route.isFirst);

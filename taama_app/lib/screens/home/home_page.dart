@@ -531,33 +531,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
   // ─── Navigation ───
 
   Future<void> _ouvrirRecherche({String? typePreselectionne}) async {
-    final resultat = await Navigator.push<DestinationChoisie>(
+    final trajet = await Navigator.push<TrajetChoisi>(
       context,
       MaterialPageRoute(builder: (_) => const EcranRecherche()),
     );
-    if (resultat == null || !mounted) return;
-    _ouvrirDemandeInstantanee(
-      resultat.nom,
-      typePreselectionne: typePreselectionne,
-      destinationLat: resultat.lat,
-      destinationLng: resultat.lng,
-    );
+    if (trajet == null || !mounted) return;
+    _ouvrirDemandeInstantanee(trajet, typePreselectionne: typePreselectionne);
   }
 
-  void _ouvrirDemandeInstantanee(
-    String destination, {
-    String? typePreselectionne,
-    double? destinationLat,
-    double? destinationLng,
-  }) {
+  void _ouvrirDemandeInstantanee(TrajetChoisi trajet, {String? typePreselectionne}) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => EcranDemandeInstantanee(
-          destination: destination,
+          trajet: trajet,
           typePreselectionne: typePreselectionne,
-          destinationLat: destinationLat,
-          destinationLng: destinationLng,
         ),
       ),
     );
@@ -626,7 +614,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
       // ⚠️ Endpoint dernière course pas encore créé : carte masquée.
       derniereCourse: null,
       onChercherDestination: () => _ouvrirRecherche(),
-      onSuggestion: (s) => _ouvrirDemandeInstantanee(s.libelle),
+      onSuggestion: (s) => _ouvrirDemandeInstantanee(
+            TrajetChoisi(destination: PointTrajet.lieu(DestinationChoisie(s.libelle))),
+          ),
       onAjouterAdresse: _ajouterAdresse,
       onService: (s) => _ouvrirRecherche(typePreselectionne: s.code),
       onReserver: () => _ouvrirRecherche(),

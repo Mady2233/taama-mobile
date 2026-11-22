@@ -53,6 +53,46 @@ class DestinationChoisie {
   final double? lng;
 }
 
+/// Un bout du trajet : un lieu choisi, ou « Ma position » (le GPS du
+/// téléphone, lu seulement au moment du prix, jamais pour un lieu choisi).
+class PointTrajet {
+  const PointTrajet.lieu(DestinationChoisie this.lieu);
+  const PointTrajet.maPosition() : lieu = null;
+
+  final DestinationChoisie? lieu;
+
+  /// Point d'accroche de « commander pour un proche » : un départ qui n'est
+  /// pas la position du client fera demander « Pour toi ou pour quelqu'un
+  /// d'autre ? ».
+  bool get estMaPosition => lieu == null;
+
+  /// Ce que voit le client dans les champs et sur l'écran du prix.
+  String get libelle => lieu?.nom ?? libelleMaPosition;
+}
+
+const String libelleMaPosition = 'Ma position';
+
+/// Texte de destination envoyé au serveur (et lu par le chauffeur) quand la
+/// destination est la position du client, après une inversion : « Ma
+/// position » n'aurait aucun sens pour lui. Jamais repris dans les récents.
+const String destinationPositionDuClient = 'Position du client';
+
+/// Trajet renvoyé par l'écran de recherche à deux champs. Jamais « Ma
+/// position » des deux côtés.
+class TrajetChoisi {
+  TrajetChoisi({this.depart = const PointTrajet.maPosition(), required this.destination})
+      : assert(!(depart.estMaPosition && destination.estMaPosition));
+
+  final PointTrajet depart;
+  final PointTrajet destination;
+
+  /// Départ et destination échangés (bouton d'inversion).
+  TrajetChoisi inverse() => TrajetChoisi(depart: destination, destination: depart);
+
+  /// Le GPS n'est lu que si l'un des deux bouts est « Ma position ».
+  bool get utiliseLeGps => depart.estMaPosition || destination.estMaPosition;
+}
+
 class LieuTrouve {
   const LieuTrouve({
     required this.nom,

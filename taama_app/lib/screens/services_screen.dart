@@ -27,19 +27,17 @@ class EcranServices extends StatelessWidget {
     BuildContext context,
     String? typePreselectionne,
   ) async {
-    final resultat = await Navigator.push<DestinationChoisie>(
+    final trajet = await Navigator.push<TrajetChoisi>(
       context,
       MaterialPageRoute(builder: (_) => const EcranRecherche()),
     );
-    if (resultat != null && context.mounted) {
+    if (trajet != null && context.mounted) {
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => EcranDemandeInstantanee(
-            destination: resultat.nom,
+            trajet: trajet,
             typePreselectionne: typePreselectionne,
-            destinationLat: resultat.lat,
-            destinationLng: resultat.lng,
           ),
         ),
       );

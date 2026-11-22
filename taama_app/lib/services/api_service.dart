@@ -14,7 +14,13 @@ import 'version_app.dart';
 /// uniquement sur cette exception, jamais sur une liste vide.
 class EstimationIndisponibleException implements Exception {
   final String message;
-  EstimationIndisponibleException(this.message);
+
+  /// Code stable du serveur s'il y en a un : `HORS_ZONE` (départ, arrêt ou
+  /// destination hors de la zone desservie, [message] à montrer tel quel).
+  final String? code;
+  EstimationIndisponibleException(this.message, {this.code});
+
+  bool get horsZone => code == 'HORS_ZONE';
   @override
   String toString() => message;
 }
@@ -423,6 +429,7 @@ class ApiService {
     required double arriveeLat,
     required double arriveeLng,
     List<Map<String, dynamic>>? arrets,
+    String departAdresse = '',
   }) async {
     final http.Response reponse;
     try {
@@ -434,6 +441,9 @@ class ApiService {
           'depart_lng': departLng,
           'arrivee_lat': arriveeLat,
           'arrivee_lng': arriveeLng,
+          // Départ choisi ailleurs que la position du client : son adresse,
+          // figée sur le devis puis lue par le chauffeur.
+          if (departAdresse.trim().isNotEmpty) 'depart_adresse': departAdresse.trim(),
           if (arrets != null && arrets.isNotEmpty)
             'arrets': arrets
                 .map((a) => {
@@ -452,13 +462,15 @@ class ApiService {
     VersionApp.signaler(reponse.statusCode, reponse.body);
     if (reponse.statusCode != 200) {
       String message = 'Estimation indisponible (HTTP ${reponse.statusCode})';
+      String? code;
       try {
         final corps = jsonDecode(reponse.body);
         message = corps['erreur'] ?? corps['detail'] ?? message;
+        code = corps['code']?.toString();
       } catch (_) {
         // Corps non-JSON : on garde le message HTTP générique ci-dessus.
       }
-      throw EstimationIndisponibleException(message);
+      throw EstimationIndisponibleException(message, code: code);
     }
 
     final List<dynamic> brut;

@@ -1,20 +1,19 @@
 // lib/screens/recherche_screen.dart
 //
-// Sélecteur de destination (v4). Le passager tape ou choisit une
-// destination, renvoyée à l'écran appelant via Navigator.pop(context,
-// DestinationChoisie) pour lancer une demande instantanée. Suggestions locales
-// pendant la saisie (lib/services/recherche_lieux.dart), sans réseau : un lieu
-// choisi part avec ses coordonnées.
+// Recherche du trajet (v4), à deux champs comme Google Maps : départ (« Ma
+// position » par défaut, modifiable) et destination (« Où vas-tu ? »), avec
+// un bouton pour les inverser. Le curseur s'ouvre sur la destination. Les
+// favoris, les récents, les lieux populaires et « Choisir sur la carte »
+// remplissent le champ actif. Renvoie un [TrajetChoisi] dès que les deux
+// bouts sont connus.
 //
-// Style v4 (TaamaColors / TaamaText), cohérent avec l'accueil. Comportement
-// et appels API identiques à la version précédente :
-//  - favoris Domicile/Travail + libellés libres (ajout / suppression) ;
-//  - destinations récentes dérivées de l'historique (max 5) ;
-//  - destinations populaires de Bamako (liste fixe) ;
-//  - saisie libre validée à la soumission.
+// Mode « un seul lieu » ([EcranRecherche.unLieu]) : un seul champ, pour un
+// arrêt ; renvoie une [DestinationChoisie], comme avant.
 //
-// Corrigé vs v3 : contrôleur du dialogue d'ajout libéré, longueurs de saisie
-// limitées, lecture défensive des favoris, logs en debug uniquement.
+// Suggestions locales pendant la saisie (lib/services/recherche_lieux.dart),
+// sans réseau : un lieu choisi part avec ses coordonnées. Favoris
+// Domicile/Travail + libellés libres (ajout / suppression), destinations
+// récentes dérivées de l'historique (max 5), lieux populaires de Bamako.
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +32,9 @@ void _journal(String message) {
   if (kDebugMode) debugPrint('[Recherche] $message');
 }
 
+/// Champ du trajet en cours de saisie.
+enum ChampTrajet { depart, destination }
+
 /// Destination populaire : libellé, quartier et icône (plus d'emoji, pour
 /// rester cohérent avec le reste de l'app v4).
 class _LieuPopulaire {
@@ -43,16 +45,42 @@ class _LieuPopulaire {
 }
 
 class EcranRecherche extends StatefulWidget {
-  const EcranRecherche({super.key});
+  /// Trajet à deux champs : renvoie un [TrajetChoisi]. [trajetInitial] :
+  /// rouvert depuis l'écran du prix pour modifier un bout ; [champInitial] :
+  /// le champ où s'ouvre le curseur.
+  const EcranRecherche({
+    super.key,
+    this.trajetInitial,
+    this.champInitial = ChampTrajet.destination,
+  }) : unSeulLieu = false;
+
+  /// Un seul champ (arrêt) : renvoie une [DestinationChoisie].
+  const EcranRecherche.unLieu({super.key})
+      : trajetInitial = null,
+        champInitial = ChampTrajet.destination,
+        unSeulLieu = true;
+
+  final TrajetChoisi? trajetInitial;
+  final ChampTrajet champInitial;
+  final bool unSeulLieu;
 
   @override
   State<EcranRecherche> createState() => _EcranRechercheState();
 }
 
 class _EcranRechercheState extends State<EcranRecherche> {
-  final TextEditingController _ctrl = TextEditingController();
-  final FocusNode _focus = FocusNode();
+  final TextEditingController _ctrlDepart = TextEditingController();
+  final TextEditingController _ctrlDestination = TextEditingController();
+  final FocusNode _focusDepart = FocusNode();
+  final FocusNode _focusDestination = FocusNode();
   List<LieuTrouve> _suggestions = const [];
+
+  // Bouts du trajet ; null : pas encore choisi (champ vide ou en cours de
+  // saisie). Le départ est « Ma position » tant que le client n'en choisit
+  // pas un autre.
+  PointTrajet? _depart = const PointTrajet.maPosition();
+  PointTrajet? _destination;
+  late ChampTrajet _champActif = widget.champInitial;
 
   static const List<_LieuPopulaire> _populaires = [
     _LieuPopulaire('Aéroport Modibo Keïta', 'Sénou', Icons.flight_rounded),
@@ -75,8 +103,17 @@ class _EcranRechercheState extends State<EcranRecherche> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.trajetInitial;
+    if (initial != null) {
+      _depart = initial.depart;
+      _destination = initial.destination;
+    }
+    _ctrlDepart.text = _texteDuChamp(_depart);
+    _ctrlDestination.text = _texteDuChamp(_destination);
+    _focusDepart.addListener(() => _surFocus(ChampTrajet.depart, _focusDepart));
+    _focusDestination.addListener(() => _surFocus(ChampTrajet.destination, _focusDestination));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
+      if (mounted) _focusDuChamp(_champActif).requestFocus();
     });
     _chargerDestinationsRecentes();
     _chargerFavoris();
@@ -84,9 +121,54 @@ class _EcranRechercheState extends State<EcranRecherche> {
 
   @override
   void dispose() {
-    _ctrl.dispose();
-    _focus.dispose();
+    _ctrlDepart.dispose();
+    _ctrlDestination.dispose();
+    _focusDepart.dispose();
+    _focusDestination.dispose();
     super.dispose();
+  }
+
+  // « Ma position » s'affiche en indication, champ vide : taper remplace.
+  String _texteDuChamp(PointTrajet? point) => point?.lieu?.nom ?? '';
+
+  TextEditingController _ctrlDuChamp(ChampTrajet champ) =>
+      champ == ChampTrajet.depart ? _ctrlDepart : _ctrlDestination;
+
+  FocusNode _focusDuChamp(ChampTrajet champ) =>
+      champ == ChampTrajet.depart ? _focusDepart : _focusDestination;
+
+  String get _saisieActive => _ctrlDuChamp(_champActif).text.trim();
+
+  /// Le client tape dans le champ actif (pas un lieu déjà choisi) : les
+  /// suggestions remplacent les listes habituelles.
+  bool get _enSaisie {
+    final point = _champActif == ChampTrajet.depart ? _depart : _destination;
+    return _saisieActive.isNotEmpty && (widget.unSeulLieu || point == null);
+  }
+
+  /// Le champ qui prend le focus devient le champ actif ; un lieu déjà
+  /// choisi est sélectionné en entier, pour que taper le remplace.
+  void _surFocus(ChampTrajet champ, FocusNode focus) {
+    if (!focus.hasFocus || !mounted) return;
+    final ctrl = _ctrlDuChamp(champ);
+    ctrl.selection = TextSelection(baseOffset: 0, extentOffset: ctrl.text.length);
+    setState(() {
+      _champActif = champ;
+      _suggestions = rechercherLieux(ctrl.text);
+    });
+  }
+
+  void _surSaisie(ChampTrajet champ, String texte) {
+    setState(() {
+      // Le texte ne correspond plus au lieu choisi : ce bout n'est plus
+      // choisi tant que le client n'a pas pris une suggestion.
+      if (champ == ChampTrajet.depart) {
+        _depart = null;
+      } else {
+        _destination = null;
+      }
+      _suggestions = rechercherLieux(texte);
+    });
   }
 
   // ─── Données ───
@@ -110,7 +192,7 @@ class _EcranRechercheState extends State<EcranRecherche> {
       for (final d in demandes) {
         if (d is! Map) continue;
         final destination = d['destination']?.toString();
-        if (destination == null || destination.isEmpty) continue;
+        if (destination == null || destination.isEmpty || destination == destinationPositionDuClient) continue;
         if (vues.add(destination) && recentes.length < 5) {
           recentes.add(destination);
         }
@@ -130,11 +212,75 @@ class _EcranRechercheState extends State<EcranRecherche> {
 
   // ─── Actions ───
 
-  void _valider(String destination) {
-    final d = destination.trim();
+  /// Lieu choisi pour le champ actif. Les deux bouts connus : le trajet part.
+  /// Sinon le curseur passe à l'autre champ.
+  void _appliquer(DestinationChoisie lieu) {
+    if (widget.unSeulLieu) {
+      Navigator.pop(context, lieu);
+      return;
+    }
+    final champ = _champActif;
+    _ctrlDuChamp(champ).text = lieu.nom;
+    setState(() {
+      if (champ == ChampTrajet.depart) {
+        _depart = PointTrajet.lieu(lieu);
+      } else {
+        _destination = PointTrajet.lieu(lieu);
+      }
+      _suggestions = const [];
+    });
+    _continuer(depuis: champ);
+  }
+
+  /// « Ma position » pour le champ actif (l'autre bout est alors un lieu).
+  void _appliquerMaPosition() {
+    final champ = _champActif;
+    _ctrlDuChamp(champ).clear();
+    setState(() {
+      if (champ == ChampTrajet.depart) {
+        _depart = const PointTrajet.maPosition();
+      } else {
+        _destination = const PointTrajet.maPosition();
+      }
+      _suggestions = const [];
+    });
+    _continuer(depuis: champ);
+  }
+
+  void _continuer({required ChampTrajet depuis}) {
+    // Départ effacé et laissé vide : c'est « Ma position », sauf si la
+    // destination l'est déjà.
+    if (_depart == null && _ctrlDepart.text.trim().isEmpty && !(_destination?.estMaPosition ?? false)) {
+      _depart = const PointTrajet.maPosition();
+    }
+    final depart = _depart, destination = _destination;
+    if (depart != null && destination != null) {
+      Navigator.pop(context, TrajetChoisi(depart: depart, destination: destination));
+      return;
+    }
+    final suivant = destination == null ? ChampTrajet.destination : ChampTrajet.depart;
+    _focusDuChamp(suivant).requestFocus();
+    setState(() => _champActif = suivant);
+  }
+
+  /// Échange départ et destination, textes compris.
+  void _inverser() {
+    final depart = _depart, destination = _destination;
+    final texteDepart = _ctrlDepart.text, texteDestination = _ctrlDestination.text;
+    setState(() {
+      _depart = destination;
+      _destination = depart;
+      _ctrlDepart.text = texteDestination;
+      _ctrlDestination.text = texteDepart;
+      _suggestions = rechercherLieux(_saisieActive);
+    });
+  }
+
+  void _valider(String saisie) {
+    final d = saisie.trim();
     if (d.isEmpty) return;
     final lieu = lieuExact(d);
-    Navigator.pop(context, DestinationChoisie(d, lat: lieu?.lat, lng: lieu?.lng));
+    _appliquer(DestinationChoisie(d, lat: lieu?.lat, lng: lieu?.lng));
   }
 
   /// Une longue voie se précise d'abord sur la carte ; revenir sans confirmer
@@ -142,34 +288,52 @@ class _EcranRechercheState extends State<EcranRecherche> {
   Future<void> _choisirLieu(LieuTrouve lieu) async {
     final choisi = await preciserSiNecessaire(context, lieu);
     if (choisi == null || !mounted) return;
-    Navigator.pop(context, DestinationChoisie(choisi.adresse, lat: choisi.lat, lng: choisi.lng));
+    _appliquer(DestinationChoisie(choisi.adresse, lat: choisi.lat, lng: choisi.lng));
   }
 
-  /// Destination placée à la main sur la carte (centrée sur le client) : le
-  /// point confirmé part avec ses coordonnées, l'adresse lue sur la carte.
+  /// Point placé à la main sur la carte (centrée sur le client) : le point
+  /// confirmé part avec ses coordonnées, l'adresse lue sur la carte.
   Future<void> _choisirSurCarte() async {
+    final (titre, confirmation) = switch ((widget.unSeulLieu, _champActif)) {
+      (true, _) => ('Où t’arrêter ?', 'Confirmer l’arrêt'),
+      (false, ChampTrajet.depart) => ('D’où pars-tu ?', 'Confirmer le départ'),
+      (false, ChampTrajet.destination) => ('Où vas-tu ?', 'Confirmer la destination'),
+    };
     final point = await Navigator.push<PointCourier>(
       context,
       MaterialPageRoute(
-        builder: (_) => const EcranSelectionPointCourier(
+        builder: (_) => EcranSelectionPointCourier(
           estCollecte: false,
-          titre: 'Où allez-vous ?',
-          libelleConfirmation: 'Confirmer la destination',
+          titre: titre,
+          libelleConfirmation: confirmation,
         ),
       ),
     );
     if (point == null || !mounted) return;
-    Navigator.pop(
-      context,
-      DestinationChoisie(point.adresse, lat: point.position.latitude, lng: point.position.longitude),
-    );
+    _appliquer(DestinationChoisie(point.adresse, lat: point.position.latitude, lng: point.position.longitude));
   }
 
   Widget _ligneCarte() => _LigneLieu(
         icone: Icons.map_rounded,
         titre: 'Choisir sur la carte',
-        sousTitre: 'Placer la destination à la main',
+        sousTitre: switch ((widget.unSeulLieu, _champActif)) {
+          (true, _) => 'Placer l’arrêt à la main',
+          (false, ChampTrajet.depart) => 'Placer le départ à la main',
+          (false, ChampTrajet.destination) => 'Placer la destination à la main',
+        },
         onTap: _choisirSurCarte,
+      );
+
+  /// « Ma position » proposée dans le champ actif quand aucun des deux bouts
+  /// ne l'est déjà.
+  bool get _peutChoisirMaPosition =>
+      !widget.unSeulLieu && !(_depart?.estMaPosition ?? false) && !(_destination?.estMaPosition ?? false);
+
+  Widget _ligneMaPosition() => _LigneLieu(
+        icone: Icons.my_location_rounded,
+        titre: libelleMaPosition,
+        sousTitre: 'Là où tu es maintenant',
+        onTap: _appliquerMaPosition,
       );
 
   /// Un favori enregistré depuis une suggestion garde ses coordonnées.
@@ -178,7 +342,7 @@ class _EcranRechercheState extends State<EcranRecherche> {
     final lat = (favori['latitude'] as num?)?.toDouble();
     final lng = (favori['longitude'] as num?)?.toDouble();
     if (adresse.isNotEmpty && lat != null && lng != null) {
-      Navigator.pop(context, DestinationChoisie(adresse, lat: lat, lng: lng));
+      _appliquer(DestinationChoisie(adresse, lat: lat, lng: lng));
       return;
     }
     _valider(adresse);
@@ -216,12 +380,12 @@ class _EcranRechercheState extends State<EcranRecherche> {
           enregistre,
         ];
       });
-      Navigator.pop(context, choix);
+      _appliquer(choix);
     } catch (e) {
       _journal('Erreur enregistrement favori : $e');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Impossible d'enregistrer l'adresse. Réessayez.")),
+        const SnackBar(content: Text("Impossible d'enregistrer l'adresse. Réessaie.")),
       );
     }
   }
@@ -261,6 +425,7 @@ class _EcranRechercheState extends State<EcranRecherche> {
 
   @override
   Widget build(BuildContext context) {
+    final saisie = _saisieActive;
     return Scaffold(
       backgroundColor: TaamaColors.background,
       body: Column(
@@ -270,10 +435,11 @@ class _EcranRechercheState extends State<EcranRecherche> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _BoutonRetour(onTap: () => Navigator.pop(context)),
                   const SizedBox(width: 12),
-                  Expanded(child: _champRecherche()),
+                  Expanded(child: widget.unSeulLieu ? _champUnLieu() : _champsTrajet()),
                 ],
               ),
             ),
@@ -283,9 +449,13 @@ class _EcranRechercheState extends State<EcranRecherche> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               // Le clavier reste ouvert : la liste doit pouvoir défiler dessous.
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: _ctrl.text.trim().isNotEmpty
-                  ? _contenuSuggestions(_ctrl.text.trim())
+              children: _enSaisie
+                  ? _contenuSuggestions(saisie)
                   : [
+                if (_peutChoisirMaPosition) ...[
+                  _ligneMaPosition(),
+                  const SizedBox(height: 8),
+                ],
                 _ligneCarte(),
                 const SizedBox(height: 16),
                 _sectionFavoris(),
@@ -306,7 +476,7 @@ class _EcranRechercheState extends State<EcranRecherche> {
                 const SizedBox(height: 22),
                 const _TitreSection(
                   icone: Icons.place_rounded,
-                  texte: 'Destinations populaires',
+                  texte: 'Lieux populaires',
                 ),
                 const SizedBox(height: 10),
                 _grillePopulaires(),
@@ -326,7 +496,7 @@ class _EcranRechercheState extends State<EcranRecherche> {
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Text(
-            'Aucun lieu connu pour « $saisie ». Vous pouvez quand même l’utiliser.',
+            'Aucun lieu connu pour « $saisie ». Tu peux quand même l’utiliser.',
             style: TaamaText.body.copyWith(fontSize: 13, color: TaamaColors.textSecondary),
           ),
         ),
@@ -350,48 +520,122 @@ class _EcranRechercheState extends State<EcranRecherche> {
     ];
   }
 
-  Widget _champRecherche() {
+  /// Un champ de saisie, sans cadre : le cadre est celui du bloc.
+  Widget _champ({
+    required ChampTrajet champ,
+    required String indication,
+    required TextStyle styleIndication,
+    required TextInputAction action,
+  }) {
+    final ctrl = _ctrlDuChamp(champ);
+    return TextField(
+      key: ValueKey('champ-${champ.name}'),
+      controller: ctrl,
+      focusNode: _focusDuChamp(champ),
+      textInputAction: action,
+      textCapitalization: TextCapitalization.sentences,
+      inputFormatters: [LengthLimitingTextInputFormatter(_longueurMaxAdresse)],
+      onChanged: (texte) => _surSaisie(champ, texte),
+      onSubmitted: _valider,
+      style: TaamaText.body.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
+      cursorColor: TaamaColors.primary,
+      decoration: InputDecoration(
+        hintText: indication,
+        hintStyle: styleIndication,
+        isDense: true,
+        // Sans le cadre ni le fond du thème : le cadre est celui du bloc.
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(vertical: 13),
+        suffixIcon: ctrl.text.isEmpty || _champActif != champ
+            ? null
+            : IconButton(
+                tooltip: 'Effacer',
+                icon: const Icon(Icons.close_rounded, size: 18),
+                color: TaamaColors.textSecondary,
+                onPressed: () {
+                  ctrl.clear();
+                  _surSaisie(champ, '');
+                },
+              ),
+      ),
+    );
+  }
+
+  /// Départ et destination l'un sous l'autre, reliés par un trait, avec le
+  /// bouton d'inversion à droite.
+  Widget _champsTrajet() {
+    final indication = TaamaText.body.copyWith(color: TaamaColors.textSecondary, fontWeight: FontWeight.w500);
+    // « Ma position » en indication bleue : ce bout est bien choisi.
+    final maPosition = indication.copyWith(color: TaamaColors.primary, fontWeight: FontWeight.w700);
+    final departMaPosition = _depart?.estMaPosition ?? false;
+    final destinationMaPosition = _destination?.estMaPosition ?? false;
     return Material(
       color: TaamaColors.surface,
       borderRadius: BorderRadius.circular(TaamaRadius.lg),
       elevation: 3,
       shadowColor: TaamaColors.textPrimary.withValues(alpha: 0.12),
-      child: TextField(
-        controller: _ctrl,
-        focusNode: _focus,
-        textInputAction: TextInputAction.search,
-        textCapitalization: TextCapitalization.sentences,
-        inputFormatters: [LengthLimitingTextInputFormatter(_longueurMaxAdresse)],
-        onChanged: (texte) => setState(() => _suggestions = rechercherLieux(texte)),
-        onSubmitted: _valider,
-        style: TaamaText.body.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-        cursorColor: TaamaColors.primary,
-        decoration: InputDecoration(
-          hintText: 'Où allez-vous ?',
-          hintStyle: TaamaText.body.copyWith(
-            color: TaamaColors.textSecondary,
-            fontWeight: FontWeight.w500,
-          ),
-          prefixIcon: const Icon(Icons.search_rounded, color: TaamaColors.primary),
-          suffixIcon: _ctrl.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Effacer',
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  color: TaamaColors.textSecondary,
-                  onPressed: () {
-                    _ctrl.clear();
-                    setState(() => _suggestions = const []);
-                  },
-                ),
-          filled: true,
-          fillColor: TaamaColors.surface,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(TaamaRadius.lg),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 15),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 14),
+        child: Row(
+          children: [
+            const _RailTrajet(),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                children: [
+                  _champ(
+                    champ: ChampTrajet.depart,
+                    indication: departMaPosition ? libelleMaPosition : 'D’où pars-tu ?',
+                    styleIndication: departMaPosition ? maPosition : indication,
+                    action: TextInputAction.next,
+                  ),
+                  const Divider(height: 1, color: TaamaColors.border),
+                  _champ(
+                    champ: ChampTrajet.destination,
+                    indication: destinationMaPosition ? libelleMaPosition : 'Où vas-tu ?',
+                    styleIndication: destinationMaPosition ? maPosition : indication,
+                    action: TextInputAction.search,
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: const ValueKey('inverser-trajet'),
+              tooltip: 'Inverser départ et destination',
+              onPressed: _inverser,
+              icon: const Icon(Icons.swap_vert_rounded, color: TaamaColors.primary),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _champUnLieu() {
+    return Material(
+      color: TaamaColors.surface,
+      borderRadius: BorderRadius.circular(TaamaRadius.lg),
+      elevation: 3,
+      shadowColor: TaamaColors.textPrimary.withValues(alpha: 0.12),
+      child: Row(
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12),
+            child: Icon(Icons.search_rounded, color: TaamaColors.primary),
+          ),
+          Expanded(
+            child: _champ(
+              champ: ChampTrajet.destination,
+              indication: 'Ajouter un arrêt',
+              styleIndication:
+                  TaamaText.body.copyWith(color: TaamaColors.textSecondary, fontWeight: FontWeight.w500),
+              action: TextInputAction.search,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -485,11 +729,11 @@ class _EcranRechercheState extends State<EcranRecherche> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Autre destination ?',
+                Text('Autre lieu ?',
                     style: TaamaText.body.copyWith(fontWeight: FontWeight.w800, fontSize: 13)),
                 const SizedBox(height: 2),
                 Text(
-                  'Tapez le nom du lieu ou du quartier dans la barre en haut.',
+                  'Tape le nom du lieu ou du quartier en haut.',
                   style: TaamaText.body.copyWith(
                     color: TaamaColors.textSecondary,
                     fontSize: 12,
@@ -502,6 +746,37 @@ class _EcranRechercheState extends State<EcranRecherche> {
           const Icon(Icons.keyboard_arrow_up_rounded, color: TaamaColors.primary),
         ],
       ),
+    );
+  }
+}
+
+/// Repères du départ (rond) et de la destination (épingle), reliés par des
+/// points, à gauche des deux champs.
+class _RailTrajet extends StatelessWidget {
+  const _RailTrajet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: TaamaColors.navy, width: 3),
+          ),
+        ),
+        for (var i = 0; i < 4; i++)
+          Container(
+            width: 3,
+            height: 3,
+            margin: const EdgeInsets.symmetric(vertical: 2.5),
+            decoration: const BoxDecoration(color: TaamaColors.border, shape: BoxShape.circle),
+          ),
+        const Icon(Icons.location_on_rounded, size: 16, color: TaamaColors.primary),
+      ],
     );
   }
 }

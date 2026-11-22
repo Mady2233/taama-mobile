@@ -28,9 +28,11 @@ import 'home/home_models.dart' show ConducteurProche;
 import 'course/suivi_course_page.dart';
 import 'recherche_screen.dart';
 
-/// Écran de demande instantanée : la distance est calculée automatiquement
-/// (GPS + géocodage Nominatim + Haversine), puis le passager choisit son
-/// véhicule et l'app cherche un conducteur disponible.
+/// Écran de demande instantanée : prix du trajet choisi (départ et
+/// destination de l'écran de recherche, chiffrés par le serveur), puis le
+/// passager choisit son véhicule et l'app cherche un conducteur disponible.
+/// Le GPS n'est lu que pour un bout « Ma position » : un départ choisi fait
+/// seul le prix, l'approche, les véhicules proches et le radar.
 ///
 /// Style v4 (TaamaColors / TaamaText) : carte en haut, feuille arrondie en
 /// dessous, cohérent avec l'accueil et la recherche. La LOGIQUE est inchangée
@@ -69,20 +71,15 @@ class _SortieCarte {
 }
 
 class EcranDemandeInstantanee extends StatefulWidget {
-  final String destination;
+  /// Départ et destination. Un lieu sans coordonnées (saisie libre) est
+  /// géocodé (Nominatim) ; « Ma position » est lue au GPS.
+  final TrajetChoisi trajet;
   final String? typePreselectionne;
-
-  /// Connues quand le client a choisi un lieu dans les suggestions : Nominatim
-  /// n'est alors pas appelé. Null pour une saisie libre, à géocoder.
-  final double? destinationLat;
-  final double? destinationLng;
 
   const EcranDemandeInstantanee({
     super.key,
-    required this.destination,
+    required this.trajet,
     this.typePreselectionne,
-    this.destinationLat,
-    this.destinationLng,
   });
 
   @override
@@ -92,6 +89,7 @@ class EcranDemandeInstantanee extends StatefulWidget {
 
 class _EcranDemandeInstantaneeState
     extends State<EcranDemandeInstantanee> {
+  late final TrajetChoisi _trajet = widget.trajet;
   bool _calcul = true;
   bool _enChargement = false;
   double? _distanceKm;
@@ -102,8 +100,9 @@ class _EcranDemandeInstantaneeState
   // par-erreur silencieuse (voir _recalculerEstimation, _erreur distingue
   // "en cours"/"échoué" de "0 service dispo").
   List<ServiceCourse>? _services;
-  // Position GPS du client au moment du calcul — transmise à la création de
-  // la demande pour attribuer le chauffeur le plus proche.
+  // Point de départ du trajet (lieu choisi, ou GPS pour « Ma position ») —
+  // figé sur le devis par le serveur, d'où il sert au chauffeur le plus
+  // proche, au radar et à la navigation.
   double? _departLat;
   double? _departLng;
   // Position GPS de la destination géocodée — déjà calculée juste en
@@ -148,6 +147,12 @@ class _EcranDemandeInstantaneeState
     super.initState();
     _calculerDistanceAuto();
   }
+
+  /// Texte de destination envoyé au serveur et lu par le chauffeur.
+  String get _texteDestination => _trajet.destination.lieu?.nom ?? destinationPositionDuClient;
+
+  /// Adresse du départ pour le serveur : vide pour « Ma position ».
+  String get _adresseDepart => _trajet.depart.lieu?.nom ?? '';
 
   /// « À partir de » (voir prixAPartirDe) : affiché avec ou sans chauffeur,
   /// sert aussi de référence à
@@ -201,59 +206,79 @@ class _EcranDemandeInstantaneeState
     }
   }
 
+  /// Points du trajet : un lieu choisi garde ses coordonnées (ou est
+  /// géocodé), « Ma position » seule lit le GPS. Jamais de point inventé :
+  /// un échec est un état d'erreur explicite.
   Future<void> _calculerDistanceAuto() async {
     setState(() { _calcul = true; _erreur = null; });
     try {
-      // 1. Position GPS du client
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        await Geolocator.requestPermission();
+      final trajet = _trajet;
+      final Position? gps = trajet.utiliseLeGps ? await _positionGps() : null;
+      if (!mounted || trajet != _trajet) return;
+      if (trajet.utiliseLeGps && gps == null) {
+        setState(() {
+          _services = null;
+          _distanceKm = null;
+          _erreur = 'Impossible de te localiser — réessaie';
+        });
+        return;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 8),
-        ),
-      );
-
-      // 2. Destination : coordonnées du lieu choisi, sinon géocodage (Nominatim).
-      final latConnue = widget.destinationLat;
-      final lngConnue = widget.destinationLng;
-      final destGeocodee = latConnue != null && lngConnue != null
-          ? LatLng(latConnue, lngConnue)
-          : await _geocoder(widget.destination);
-      if (!mounted) return;
+      final depart = await _pointDe(trajet.depart, gps);
+      final destination = await _pointDe(trajet.destination, gps);
+      if (!mounted || trajet != _trajet) return;
+      if (depart == null) {
+        setState(() {
+          _services = null;
+          _distanceKm = null;
+          _erreur = 'Départ introuvable — réessaie';
+        });
+        return;
+      }
 
       setState(() {
-        _departLat = position.latitude;
-        _departLng = position.longitude;
+        _departLat = depart.latitude;
+        _departLng = depart.longitude;
         // Ne renseigne _destinationLat/Lng QUE si le géocodage a réussi —
         // ne doivent JAMAIS pointer vers le centre de Bamako par défaut, ça
-        // guiderait le conducteur au mauvais endroit (voir _recalculerEstimation,
-        // qui utilise ce défaut uniquement pour l'ESTIMATION locale, jamais
-        // transmis tel quel au backend).
-        if (destGeocodee != null) {
-          _destinationLat = destGeocodee.latitude;
-          _destinationLng = destGeocodee.longitude;
-        }
+        // guiderait le conducteur au mauvais endroit.
+        _destinationLat = destination?.latitude;
+        _destinationLng = destination?.longitude;
       });
 
       _suivreVehiculesProches();
       await _recalculerEstimation();
-    } catch (e) {
-      // Jamais de distance/prix fabriqués : mieux vaut un état d'erreur
-      // explicite qu'une estimation qui ne repose sur rien (le client
-      // pourrait confirmer une course sur un prix totalement faux).
-      if (!mounted) return;
-      setState(() {
-        _distanceKm = null;
-        _erreur = 'Impossible de vous localiser — réessayez';
-      });
     } finally {
       // Toujours exécuté : le spinner "Calcul de la distance..." ne doit
       // jamais rester affiché indéfiniment, quel que soit le chemin pris.
       if (mounted) setState(() => _calcul = false);
     }
+  }
+
+  /// Position du téléphone, seulement pour un bout « Ma position ». Null si
+  /// refusée ou introuvable.
+  Future<Position?> _positionGps() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<LatLng?> _pointDe(PointTrajet point, Position? gps) async {
+    final lieu = point.lieu;
+    if (lieu == null) return gps == null ? null : LatLng(gps.latitude, gps.longitude);
+    final lat = lieu.lat, lng = lieu.lng;
+    if (lat != null && lng != null) return LatLng(lat, lng);
+    return _geocoder(lieu.nom);
   }
 
   /// Durée du trajet, sans bloquer l'écran ni le prix : seulement sans arrêt
@@ -305,7 +330,7 @@ class _EcranDemandeInstantaneeState
       setState(() {
         _services = null;
         _distanceKm = null;
-        _erreur = 'Destination introuvable — réessayez';
+        _erreur = 'Destination introuvable — réessaie';
       });
       return;
     }
@@ -315,6 +340,7 @@ class _EcranDemandeInstantaneeState
         departLat: _departLat!, departLng: _departLng!,
         arriveeLat: _destinationLat!, arriveeLng: _destinationLng!,
         arrets: _arrets,
+        departAdresse: _adresseDepart,
       );
       if (!mounted) return;
       setState(() {
@@ -330,7 +356,8 @@ class _EcranDemandeInstantaneeState
       setState(() {
         _services = null;
         _distanceKm = null;
-        _erreur = 'Impossible de calculer le prix — réessayez';
+        // Hors de la zone desservie : le message du serveur, tel quel.
+        _erreur = e.horsZone ? e.message : 'Impossible de calculer le prix — réessaie';
       });
       debugPrint('[Resultats] estimerCourse KO : $e');
     }
@@ -340,7 +367,7 @@ class _EcranDemandeInstantaneeState
     if (_arrets.length >= _maxArrets) return;
     final resultat = await Navigator.push<DestinationChoisie>(
       context,
-      MaterialPageRoute(builder: (context) => const EcranRecherche()),
+      MaterialPageRoute(builder: (context) => const EcranRecherche.unLieu()),
     );
     if (resultat == null || resultat.nom.trim().isEmpty || !mounted) return;
 
@@ -384,14 +411,14 @@ class _EcranDemandeInstantaneeState
       // null/vide), mais jamais un no-op silencieux si ça se produit quand même.
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Prix non disponible, réessayez dans un instant.')),
+            content: Text('Prix non disponible, réessaie dans un instant.')),
       );
       return;
     }
 
     final choix = await afficherChoixVehicule(
       context,
-      destination: widget.destination,
+      destination: _texteDestination,
       distanceKm: _distanceKm!,
       typePreselectionne: widget.typePreselectionne,
       services: services,
@@ -562,7 +589,7 @@ class _EcranDemandeInstantaneeState
     while (true) {
       try {
         final demande = await ApiService.creerDemandeInstantanee(
-          destination: widget.destination,
+          destination: _texteDestination,
           devisId: devis.id,
           typeServiceId: typeServiceId,
           codePromo: codePromo,
@@ -629,7 +656,7 @@ class _EcranDemandeInstantaneeState
       MaterialPageRoute(
         builder: (_) => SuiviCoursePage(
           demandeId: demande['id'] as int,
-          destination: widget.destination,
+          destination: _texteDestination,
           typeTransport: demande['type_transport'] as String,
           chauffeurChoisi: chauffeur.nomAffiche,
           retourAuChoix: true,
@@ -708,7 +735,7 @@ class _EcranDemandeInstantaneeState
     setState(() => _enChargement = true);
     try {
       final demande = await ApiService.creerDemandeInstantanee(
-        destination: widget.destination,
+        destination: _texteDestination,
         devisId: devisId,
         typeServiceId: typeServiceId,
         codePromo: codePromo,
@@ -724,7 +751,7 @@ class _EcranDemandeInstantaneeState
         MaterialPageRoute(
           builder: (_) => SuiviCoursePage(
             demandeId: demande['id'] as int,
-            destination: widget.destination,
+            destination: _texteDestination,
             // demande['type_transport'] (renvoyé par le serveur, dérivé
             // côté backend même pour le chemin type_service) — PAS
             // choix['type'], absent en mode dynamique et qui ferait
@@ -889,7 +916,7 @@ class _EcranDemandeInstantaneeState
               ),
             ),
             const SizedBox(height: 14),
-            _carteDestination(),
+            _carteTrajet(),
             const SizedBox(height: 12),
             _carteArrets(),
             const SizedBox(height: 12),
@@ -904,32 +931,32 @@ class _EcranDemandeInstantaneeState
     );
   }
 
-  Widget _carteDestination() {
+  /// Départ et destination du trajet chiffré.
+  Widget _carteTrajet() {
     return _Carte(
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: TaamaColors.primary.withValues(alpha: 0.10),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.place_rounded, color: TaamaColors.primary, size: 22),
+          _LigneTrajet(
+            cle: const ValueKey('ligne-depart'),
+            libelle: 'Départ',
+            texte: _trajet.depart.libelle,
+            maPosition: _trajet.depart.estMaPosition,
+            estDepart: true,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Destination', style: TaamaText.muted.copyWith(fontSize: 11)),
-                const SizedBox(height: 2),
-                Text(
-                  widget.destination,
-                  style: TaamaText.body.copyWith(fontSize: 16, fontWeight: FontWeight.w800),
-                ),
-              ],
+          const Padding(
+            padding: EdgeInsets.only(left: 22, top: 2, bottom: 2),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(height: 14, child: VerticalDivider(width: 1, color: TaamaColors.border)),
             ),
+          ),
+          _LigneTrajet(
+            cle: const ValueKey('ligne-destination'),
+            libelle: 'Destination',
+            texte: _trajet.destination.libelle,
+            maPosition: _trajet.destination.estMaPosition,
+            estDepart: false,
           ),
         ],
       ),
@@ -1046,7 +1073,7 @@ class _EcranDemandeInstantaneeState
                     const Icon(Icons.location_off_rounded, color: Colors.white70, size: 22),
                     const SizedBox(height: 6),
                     Text(
-                      _erreur ?? 'Impossible de vous localiser — réessayez',
+                      _erreur ?? 'Impossible de calculer le prix — réessaie',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.white, fontSize: 13),
                     ),
@@ -1275,6 +1302,65 @@ class _EcranDemandeInstantaneeState
                 ],
               ),
       ),
+    );
+  }
+}
+
+/// Une ligne de la carte du trajet : repère, « Départ » / « Destination »
+/// et le lieu.
+class _LigneTrajet extends StatelessWidget {
+  const _LigneTrajet({
+    required this.cle,
+    required this.libelle,
+    required this.texte,
+    required this.maPosition,
+    required this.estDepart,
+  }) : super(key: cle);
+
+  final Key cle;
+  final String libelle;
+  final String texte;
+  final bool maPosition;
+  final bool estDepart;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: (estDepart ? TaamaColors.navy : TaamaColors.primary).withValues(alpha: 0.10),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            estDepart ? (maPosition ? Icons.my_location_rounded : Icons.trip_origin_rounded) : Icons.place_rounded,
+            color: estDepart ? TaamaColors.navy : TaamaColors.primary,
+            size: estDepart ? 20 : 22,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(libelle, style: TaamaText.muted.copyWith(fontSize: 11)),
+              const SizedBox(height: 2),
+              Text(
+                texte,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TaamaText.body.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: maPosition ? TaamaColors.primary : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -8,6 +8,8 @@ import 'package:taama_app/screens/recherche_screen.dart';
 import 'package:taama_app/services/recherche_lieux.dart';
 import 'package:taama_app/widgets/champ_adresse_lieu.dart';
 
+final _destination = find.byKey(const ValueKey('champ-destination'));
+
 void main() {
   group('rechercherLieux', () {
     test('rien de saisi : rien', () {
@@ -238,15 +240,15 @@ void main() {
   });
 
   group('écran de recherche', () {
-    Future<List<DestinationChoisie?>> ouvrir(WidgetTester t) async {
+    Future<List<TrajetChoisi?>> ouvrir(WidgetTester t) async {
       await t.binding.setSurfaceSize(const Size(420, 900));
       addTearDown(() => t.binding.setSurfaceSize(null));
-      final resultats = <DestinationChoisie?>[];
+      final resultats = <TrajetChoisi?>[];
       await t.pumpWidget(MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async {
-              resultats.add(await Navigator.push<DestinationChoisie>(
+              resultats.add(await Navigator.push<TrajetChoisi>(
                 context,
                 MaterialPageRoute(builder: (_) => const EcranRecherche()),
               ));
@@ -262,45 +264,45 @@ void main() {
 
     testWidgets('sans saisie : les sections habituelles', (t) async {
       await ouvrir(t);
-      expect(find.text('Destinations populaires'), findsOneWidget);
+      expect(find.text('Lieux populaires'), findsOneWidget);
     });
 
     testWidgets('dès la première lettre : des quartiers', (t) async {
       await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'b');
+      await t.enterText(_destination, 'b');
       await t.pump();
 
-      expect(find.text('Destinations populaires'), findsNothing);
+      expect(find.text('Lieux populaires'), findsNothing);
       expect(find.text('Quartier'), findsWidgets);
     });
 
     testWidgets('une autre orthographe propose le quartier', (t) async {
       final resultats = await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'Kinzambougou');
+      await t.enterText(_destination, 'Kinzambougou');
       await t.pump();
 
       await t.tap(find.text('Quinzambougou'));
       await t.pumpAndSettle();
 
-      expect(resultats.single?.nom, 'Quinzambougou');
-      expect(resultats.single?.lat, isNotNull);
+      expect(resultats.single?.destination.lieu?.nom, 'Quinzambougou');
+      expect(resultats.single?.destination.lieu?.lat, isNotNull);
     });
 
     testWidgets('voie courte : choisie avec son point', (t) async {
       final resultats = await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'rue 428');
+      await t.enterText(_destination, 'rue 428');
       await t.pump();
 
       await t.tap(find.text('Voie · Hamdallaye'));
       await t.pumpAndSettle();
 
-      expect(resultats.single?.nom, 'Rue 428, Hamdallaye');
-      expect(resultats.single?.lat, isNotNull);
+      expect(resultats.single?.destination.lieu?.nom, 'Rue 428, Hamdallaye');
+      expect(resultats.single?.destination.lieu?.lat, isNotNull);
     });
 
     testWidgets('voie longue : la carte s’ouvre pour préciser le point', (t) async {
       final resultats = await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'rue 428');
+      await t.enterText(_destination, 'rue 428');
       await t.pump();
 
       await t.tap(find.text('Voie · Niaréla · point à préciser sur la carte'));
@@ -316,7 +318,7 @@ void main() {
       final resultats = await ouvrir(t);
       expect(find.text('Choisir sur la carte'), findsOneWidget);
 
-      await t.enterText(find.byType(TextField).first, 'zzzz');
+      await t.enterText(_destination, 'zzzz');
       await t.pump();
       expect(find.text('Choisir sur la carte'), findsOneWidget);
 
@@ -324,7 +326,8 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 1));
 
-      expect(find.text('Où allez-vous ?'), findsOneWidget);
+      // « Où vas-tu ? » est aussi l'indication du champ, derrière la carte.
+      expect(find.text('Où vas-tu ?'), findsWidgets);
       expect(find.text('Confirmer la destination'), findsOneWidget);
       expect(resultats, isEmpty); // rien n'est choisi tant que le point n'est pas confirmé
     });
@@ -337,7 +340,7 @@ void main() {
       await t.enterText(find.byType(ChampAdresseLieu), 'Magnanbou');
       await t.pump();
 
-      // Le nom existe aussi derrière le dialogue, dans les destinations populaires.
+      // Le nom existe aussi derrière le dialogue, dans les lieux populaires.
       expect(
         find.descendant(of: find.byType(ChampAdresseLieu), matching: find.text('Magnambougou')),
         findsOneWidget,
@@ -346,31 +349,31 @@ void main() {
 
     testWidgets('choisir une suggestion renvoie le lieu et ses coordonnées', (t) async {
       final resultats = await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'badala');
+      await t.enterText(_destination, 'badala');
       await t.pump();
 
-      expect(find.text('Destinations populaires'), findsNothing);
+      expect(find.text('Lieux populaires'), findsNothing);
       expect(find.text('Badalabougou'), findsOneWidget);
 
       await t.tap(find.text('Badalabougou'));
       await t.pumpAndSettle();
 
-      expect(resultats.single?.nom, 'Badalabougou');
-      expect(resultats.single?.lat, isNotNull);
-      expect(resultats.single?.lng, isNotNull);
+      expect(resultats.single?.destination.lieu?.nom, 'Badalabougou');
+      expect(resultats.single?.destination.lieu?.lat, isNotNull);
+      expect(resultats.single?.destination.lieu?.lng, isNotNull);
     });
 
     testWidgets('aucun lieu : message, et la saisie libre reste possible', (t) async {
       final resultats = await ouvrir(t);
-      await t.enterText(find.byType(TextField).first, 'zzzzzz');
+      await t.enterText(_destination, 'zzzzzz');
       await t.pump();
 
       expect(find.textContaining('Aucun lieu connu'), findsOneWidget);
       await t.tap(find.text('Utiliser « zzzzzz »'));
       await t.pumpAndSettle();
 
-      expect(resultats.single?.nom, 'zzzzzz');
-      expect(resultats.single?.lat, isNull);
+      expect(resultats.single?.destination.lieu?.nom, 'zzzzzz');
+      expect(resultats.single?.destination.lieu?.lat, isNull);
     });
   });
 
