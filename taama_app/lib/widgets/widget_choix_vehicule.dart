@@ -3,6 +3,7 @@ import '../models/service_course.dart';
 import '../theme/couleurs_taama.dart';
 import '../theme/taama_theme.dart';
 import '../utils/format.dart';
+import 'taama/illustration_vehicule.dart';
 
 /// Feuille « Choisis ta catégorie » : les services (catalogue TypeService)
 /// avec leur devis figé côté serveur, AVANT que le client confirme. Aucun
@@ -88,13 +89,6 @@ String formaterHeure(DateTime heure) =>
   );
 }
 
-/// Illustration du véhicule (vue de côté), selon le type du service.
-String imageVehicule(String typeVehicule) => switch (typeVehicule) {
-      'MOTO' => 'assets/vehicules/vehicule_moto.png',
-      '4X4' => 'assets/vehicules/vehicule_suv.png',
-      'TRICYCLE' => 'assets/vehicules/vehicule_tricycle.png',
-      _ => 'assets/vehicules/vehicule_berline.png',
-    };
 
 Map<String, dynamic> _choixDe(ServiceCourse s) => {
       'type_service': s.id,
@@ -471,19 +465,14 @@ class _CarteService extends StatelessWidget {
                   color: choisi ? TaamaColors.primarySoft : TaamaColors.surfaceMuted,
                   borderRadius: BorderRadius.circular(TaamaRadius.md),
                 ),
-                // Les illustrations ont de larges marges transparentes : on
-                // les agrandit dans leur cadre.
-                child: Transform.scale(
-                  scale: 1.45,
-                  child: Image.asset(
-                  imageVehicule(service.typeVehicule),
-                  fit: BoxFit.contain,
-                  excludeFromSemantics: true,
-                  // Image absente (test, asset retiré) : l'icône du type.
-                  errorBuilder: (_, __, ___) => Icon(
-                    service.typeVehicule == 'MOTO' ? Icons.two_wheeler : Icons.directions_car,
-                    color: TaamaColors.navy,
-                  ),
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                alignment: Alignment.center,
+                // Confort (climatisé) a sa propre illustration : berline noire
+                // laquée, bien distincte de Voiture.
+                child: IllustrationVehicule(
+                  genre: genreDuService(
+                    service.typeVehicule,
+                    climatise: service.necessiteClimatisation,
                   ),
                 ),
               ),

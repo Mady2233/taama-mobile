@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taama_app/models/service_course.dart';
+import 'package:taama_app/widgets/taama/illustration_vehicule.dart';
 import 'package:taama_app/widgets/widget_choix_vehicule.dart';
 
 ServiceCourse _service({
@@ -200,5 +201,22 @@ void main() {
     await t.tap(find.text('ouvrir'));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+  });
+
+  test('genreDuService : Confort (climatisé) a sa propre illustration', () {
+    expect(genreDuService('BERLINE', climatise: false), GenreVehicule.voiture);
+    expect(genreDuService('BERLINE', climatise: true), GenreVehicule.confort);
+    expect(genreDuService('MOTO', climatise: false), GenreVehicule.moto);
+    expect(genreDuService('4X4', climatise: true), GenreVehicule.quatreQuatre);
+    expect(genreDuService('TRICYCLE', climatise: false), GenreVehicule.tricycle);
+  });
+
+  testWidgets('une illustration par carte, celle de son service', (t) async {
+    await _ouvrir(t, [
+      _service(id: 1, nom: 'Voiture', disponible: true, prix: 1500, devisId: 10, eta: 4),
+      _service(id: 2, nom: 'Confort', disponible: true, prix: 2600, devisId: 20, eta: 5, clim: true),
+    ]);
+    final genres = [for (final w in t.widgetList<IllustrationVehicule>(find.byType(IllustrationVehicule))) w.genre];
+    expect(genres, [GenreVehicule.voiture, GenreVehicule.confort]);
   });
 }
