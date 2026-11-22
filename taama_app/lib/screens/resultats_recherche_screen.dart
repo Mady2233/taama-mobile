@@ -89,8 +89,13 @@ class EcranDemandeInstantanee extends StatefulWidget {
 
 class _EcranDemandeInstantaneeState
     extends State<EcranDemandeInstantanee> {
-  late final TrajetChoisi _trajet = widget.trajet;
+  late TrajetChoisi _trajet = widget.trajet;
   bool _calcul = true;
+
+  // Chaque changement de trajet, d'arrêt ou nouveau calcul prend un numéro :
+  // seule la réponse du dernier s'applique. Deux inversions rapides ne
+  // peuvent jamais afficher le prix (ni garder le devis) du mauvais sens.
+  int _generation = 0;
   bool _enChargement = false;
   double? _distanceKm;
   String? _erreur;
@@ -210,11 +215,16 @@ class _EcranDemandeInstantaneeState
   /// géocodé), « Ma position » seule lit le GPS. Jamais de point inventé :
   /// un échec est un état d'erreur explicite.
   Future<void> _calculerDistanceAuto() async {
-    setState(() { _calcul = true; _erreur = null; });
+    final generation = ++_generation;
+    setState(() {
+      _calcul = true;
+      _erreur = null;
+      _invaliderDevis();
+    });
     try {
       final trajet = _trajet;
       final Position? gps = trajet.utiliseLeGps ? await _positionGps() : null;
-      if (!mounted || trajet != _trajet) return;
+      if (!mounted || generation != _generation) return;
       if (trajet.utiliseLeGps && gps == null) {
         setState(() {
           _services = null;
@@ -225,7 +235,7 @@ class _EcranDemandeInstantaneeState
       }
       final depart = await _pointDe(trajet.depart, gps);
       final destination = await _pointDe(trajet.destination, gps);
-      if (!mounted || trajet != _trajet) return;
+      if (!mounted || generation != _generation) return;
       if (depart == null) {
         setState(() {
           _services = null;
@@ -246,13 +256,63 @@ class _EcranDemandeInstantaneeState
       });
 
       _suivreVehiculesProches();
-      await _recalculerEstimation();
+      await _recalculerEstimation(generation: generation);
     } finally {
-      // Toujours exécuté : le spinner "Calcul de la distance..." ne doit
-      // jamais rester affiché indéfiniment, quel que soit le chemin pris.
-      if (mounted) setState(() => _calcul = false);
+      // Toujours exécuté : le spinner du calcul ne doit jamais rester
+      // affiché indéfiniment. Un calcul plus récent gère le sien.
+      if (mounted && generation == _generation) setState(() => _calcul = false);
     }
   }
+
+  /// Plus aucun devis utilisable ni prix affiché : à appeler (dans un
+  /// setState) dès que le trajet ou les arrêts changent, AVANT la réponse du
+  /// serveur. Le bouton reste grisé jusqu'au nouveau devis.
+  void _invaliderDevis() {
+    _services = null;
+    _distanceKm = null;
+    _dureeTrajetMin = null;
+    // L'aperçu du code promo portait sur l'ancien prix (le serveur revalide
+    // de toute façon à la création).
+    _codePromoValide = null;
+    _reductionCodePromo = null;
+    _erreurCodePromo = null;
+  }
+
+  /// Nouveau trajet (modifié dans la recherche, ou inversé) : tout est
+  /// recalculé à partir de lui, et le devis précédent ne sert plus jamais.
+  void _changerTrajet(TrajetChoisi nouveau, {bool inverserArrets = false}) {
+    setState(() {
+      _trajet = nouveau;
+      if (inverserArrets) {
+        final arrets = _arrets.reversed.toList();
+        _arrets
+          ..clear()
+          ..addAll(arrets);
+      }
+      // Les points et les véhicules de l'ancien départ disparaissent tout de
+      // suite de la carte.
+      _departLat = null;
+      _departLng = null;
+      _destinationLat = null;
+      _destinationLng = null;
+      _vehiculesProches = const [];
+    });
+    _calculerDistanceAuto();
+  }
+
+  /// Départ ou destination touché : la recherche s'ouvre sur ce champ.
+  Future<void> _modifierTrajet(ChampTrajet champ) async {
+    final nouveau = await Navigator.push<TrajetChoisi>(
+      context,
+      MaterialPageRoute(builder: (_) => EcranRecherche(trajetInitial: _trajet, champInitial: champ)),
+    );
+    if (nouveau == null || !mounted) return;
+    _changerTrajet(nouveau);
+  }
+
+  void _inverserTrajet() => _changerTrajet(_trajet.inverse(), inverserArrets: true);
+
+  bool get _trajetModifiable => !_enChargement && !_recalculEnCours;
 
   /// Position du téléphone, seulement pour un bout « Ma position ». Null si
   /// refusée ou introuvable.
@@ -289,11 +349,12 @@ class _EcranDemandeInstantaneeState
       if (mounted && _dureeTrajetMin != null) setState(() => _dureeTrajetMin = null);
       return;
     }
+    final generation = _generation;
     final duree = await RoutingService.dureeMinutesVers(
       depart: LatLng(dLat, dLng),
       arrivee: LatLng(aLat, aLng),
     );
-    if (mounted) setState(() => _dureeTrajetMin = duree);
+    if (mounted && generation == _generation) setState(() => _dureeTrajetMin = duree);
   }
 
   /// Géocode un texte d'adresse via Nominatim (OSM, gratuit) — `null` si
@@ -323,7 +384,12 @@ class _EcranDemandeInstantaneeState
   /// formule locale, aucun repli sur une estimation approximative — un
   /// échec réseau/HTTP est un état d'erreur explicite (_erreur), jamais un
   /// prix fabriqué sur lequel le client pourrait confirmer une course.
-  Future<void> _recalculerEstimation() async {
+  ///
+  /// [generation] : celle du calcul appelant ; sans, un nouveau numéro. Le
+  /// devis précédent est retiré dès l'appel : pendant le calcul, « Calcul du
+  /// prix… » et le bouton grisé, jamais l'ancien prix.
+  Future<void> _recalculerEstimation({int? generation}) async {
+    final numero = generation ?? ++_generation;
     if (_departLat == null || _departLng == null) return;
     if (_destinationLat == null || _destinationLng == null) {
       if (!mounted) return;
@@ -335,6 +401,11 @@ class _EcranDemandeInstantaneeState
       return;
     }
 
+    setState(() {
+      _calcul = true;
+      _erreur = null;
+      _invaliderDevis();
+    });
     try {
       final services = await ApiService.estimerCourse(
         departLat: _departLat!, departLng: _departLng!,
@@ -342,7 +413,8 @@ class _EcranDemandeInstantaneeState
         arrets: _arrets,
         departAdresse: _adresseDepart,
       );
-      if (!mounted) return;
+      // Réponse d'un trajet qui n'est plus le bon : ignorée.
+      if (!mounted || numero != _generation) return;
       setState(() {
         _services = services;
         // Même distance sur chaque entrée (un seul trajet estimé) — voir
@@ -352,7 +424,7 @@ class _EcranDemandeInstantaneeState
       });
       _chargerDureeTrajet();
     } on EstimationIndisponibleException catch (e) {
-      if (!mounted) return;
+      if (!mounted || numero != _generation) return;
       setState(() {
         _services = null;
         _distanceKm = null;
@@ -360,6 +432,8 @@ class _EcranDemandeInstantaneeState
         _erreur = e.horsZone ? e.message : 'Impossible de calculer le prix — réessaie';
       });
       debugPrint('[Resultats] estimerCourse KO : $e');
+    } finally {
+      if (mounted && numero == _generation) setState(() => _calcul = false);
     }
   }
 
@@ -416,6 +490,9 @@ class _EcranDemandeInstantaneeState
       return;
     }
 
+    // « Commander pour un proche » (pas encore actif) : ici, si
+    // !_trajet.depart.estMaPosition, la question « Pour toi ou pour quelqu'un
+    // d'autre ? » viendra avant le choix du véhicule.
     final choix = await afficherChoixVehicule(
       context,
       destination: _texteDestination,
@@ -825,7 +902,7 @@ class _EcranDemandeInstantaneeState
     if (lat == null || lng == null) return;
     try {
       final brut = await ApiService.conducteursProches(lat: lat, lng: lng);
-      if (!mounted) return;
+      if (!mounted || lat != _departLat || lng != _departLng) return;
       setState(() => _vehiculesProches = [
             for (final c in brut)
               if (ConducteurProche.depuisJson(c) case final ConducteurProche v) v,
@@ -931,32 +1008,50 @@ class _EcranDemandeInstantaneeState
     );
   }
 
-  /// Départ et destination du trajet chiffré.
+  /// Départ et destination du trajet chiffré : toucher l'un rouvre la
+  /// recherche sur lui ; le bouton les inverse. Tout changement refait le
+  /// prix (voir _changerTrajet).
   Widget _carteTrajet() {
+    final modifiable = _trajetModifiable;
     return _Carte(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          _LigneTrajet(
-            cle: const ValueKey('ligne-depart'),
-            libelle: 'Départ',
-            texte: _trajet.depart.libelle,
-            maPosition: _trajet.depart.estMaPosition,
-            estDepart: true,
-          ),
-          const Padding(
-            padding: EdgeInsets.only(left: 22, top: 2, bottom: 2),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(height: 14, child: VerticalDivider(width: 1, color: TaamaColors.border)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _LigneTrajet(
+                  cle: const ValueKey('ligne-depart'),
+                  libelle: 'Départ',
+                  texte: _trajet.depart.libelle,
+                  maPosition: _trajet.depart.estMaPosition,
+                  estDepart: true,
+                  onTap: modifiable ? () => _modifierTrajet(ChampTrajet.depart) : null,
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 22, top: 2, bottom: 2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(height: 14, child: VerticalDivider(width: 1, color: TaamaColors.border)),
+                  ),
+                ),
+                _LigneTrajet(
+                  cle: const ValueKey('ligne-destination'),
+                  libelle: 'Destination',
+                  texte: _trajet.destination.libelle,
+                  maPosition: _trajet.destination.estMaPosition,
+                  estDepart: false,
+                  onTap: modifiable ? () => _modifierTrajet(ChampTrajet.destination) : null,
+                ),
+              ],
             ),
           ),
-          _LigneTrajet(
-            cle: const ValueKey('ligne-destination'),
-            libelle: 'Destination',
-            texte: _trajet.destination.libelle,
-            maPosition: _trajet.destination.estMaPosition,
-            estDepart: false,
+          IconButton(
+            key: const ValueKey('inverser-trajet-prix'),
+            tooltip: 'Inverser départ et destination',
+            onPressed: modifiable ? _inverserTrajet : null,
+            icon: const Icon(Icons.swap_vert_rounded),
+            color: TaamaColors.primary,
           ),
         ],
       ),
@@ -1061,7 +1156,7 @@ class _EcranDemandeInstantaneeState
               children: [
                 CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                 SizedBox(height: 10),
-                Text('Calcul de la distance…',
+                Text('Calcul du prix…',
                     style: TextStyle(color: Colors.white70, fontSize: 13)),
               ],
             )
@@ -1315,6 +1410,7 @@ class _LigneTrajet extends StatelessWidget {
     required this.texte,
     required this.maPosition,
     required this.estDepart,
+    this.onTap,
   }) : super(key: cle);
 
   final Key cle;
@@ -1323,8 +1419,19 @@ class _LigneTrajet extends StatelessWidget {
   final bool maPosition;
   final bool estDepart;
 
+  /// Null pendant une commande ou un ajout d'arrêt : pas de modification.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(TaamaRadius.md),
+      onTap: onTap,
+      child: _contenu(),
+    );
+  }
+
+  Widget _contenu() {
     return Row(
       children: [
         Container(
@@ -1461,7 +1568,14 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
   void _chargerSiNecessaire() {
     final depart = widget.depart;
     final destination = widget.destination;
-    if (depart == null || destination == null) return;
+    if (depart == null || destination == null) {
+      // Trajet en cours de changement : l'ancien tracé disparaît (appelé
+      // depuis didUpdateWidget, suivi d'un build : pas de setState).
+      _trace = null;
+      _pointsRequete = null;
+      _chargementTrace = false;
+      return;
+    }
     final points = [depart, ...widget.arrets, destination];
     if (listEquals(points, _pointsRequete)) return;
 
@@ -1487,7 +1601,8 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
   Future<void> _chargerTrace(List<LatLng> points) async {
     setState(() => _chargementTrace = true);
     final trace = await RoutingService.recupererItineraireMulti(points);
-    if (!mounted) return;
+    // Tracé d'un trajet qui n'est plus affiché : ignoré.
+    if (!mounted || !listEquals(points, _pointsRequete)) return;
     setState(() {
       // Repli ligne droite (segment par segment) si OSRM indisponible —
       // jamais de carte sans tracé.
