@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Configuration Firebase iOS et réglages de build release : jamais versionnés
+GoogleService-Info.plist
+release.json
