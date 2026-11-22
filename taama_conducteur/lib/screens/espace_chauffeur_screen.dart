@@ -42,6 +42,7 @@ import '../widgets/illustration_vehicule.dart';
 import '../widgets/vehicule_vu_dessus.dart';
 import '../widgets/widget_avatar_conducteur.dart';
 import 'connexion_screen.dart';
+import 'gains_screen.dart';
 import 'mes_courses_page.dart';
 import 'mes_courses_screen.dart' show cleJour;
 import 'profil_chauffeur_screen.dart';
@@ -931,6 +932,8 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
               _ouvrir(const EcranProfilChauffeur());
             case 'courses':
               _ouvrir(const PageMesCourses());
+            case 'gains':
+              _ouvrir(const EcranGains());
             case 'portefeuille':
               _ouvrir(const EcranPortefeuille(estChauffeur: true));
             case 'verification':
@@ -945,6 +948,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
         },
         itemBuilder: (context) => [
           _entreeMenu('profil', Icons.person_rounded, 'Mon profil'),
+          _entreeMenu('gains', Icons.bar_chart_rounded, 'Mes gains'),
           _entreeMenu('courses', Icons.receipt_long_rounded, 'Mes courses'),
           if (ConfigApp.paiementActif.value)
             _entreeMenu('portefeuille', Icons.account_balance_wallet_rounded,
@@ -1061,7 +1065,10 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
                     const SizedBox(height: 10),
                     _CarteGains(
                       gains: _gainsDuJour,
-                      onDetails: () => _ouvrir(const PageMesCourses()),
+                      onDetails: () async {
+                        await Navigator.push(context, MaterialPageRoute(builder: (_) => const EcranGains()));
+                        if (mounted) _chargerGainsDuJour();
+                      },
                     ),
                     const SizedBox(height: 16),
                   ],

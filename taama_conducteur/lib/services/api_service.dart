@@ -577,6 +577,14 @@ class ApiService {
     return _traiterReponse(reponse) as Map<String, dynamic>;
   }
 
+  /// « Mes gains » : aujourd'hui, semaine jour par jour, total (chauffeur/gains/).
+  static Future<Map<String, dynamic>> mesGains() async {
+    final reponse = await http
+        .get(Uri.parse('$_baseUrl/trajets/chauffeur/gains/'), headers: _headers)
+        .timeout(const Duration(seconds: 12));
+    return _traiterReponse(reponse) as Map<String, dynamic>;
+  }
+
   // ─── Notifications push ───────────────────────────────────────────────────
 
   /// Envoie le jeton FCM de cet appareil et rend le code HTTP (200 :
