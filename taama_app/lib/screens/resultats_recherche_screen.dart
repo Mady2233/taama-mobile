@@ -15,9 +15,9 @@ import '../services/api_service.dart';
 import '../services/config_app.dart';
 import '../services/courses_en_cours.dart';
 import '../services/recherche_lieux.dart';
-import '../services/routing_service.dart';
 import '../theme/taama_theme.dart';
 import '../utils/format.dart';
+import '../utils/polyline.dart';
 import '../widgets/couche_carte_taama.dart';
 import '../carte/fond_carte.dart';
 import '../widgets/choix_mode_chauffeur.dart';
@@ -117,9 +117,11 @@ class _EcranDemandeInstantaneeState
   double? _destinationLat;
   double? _destinationLng;
 
-  // Durée du trajet (OSRM, sans arrêt), pour l'arrivée estimée et l'heure
-  // de dépose du choix de catégorie. Null : inconnue, jamais inventée.
+  // Durée et tracé de la route chiffrée par le serveur (même appel OSRM que
+  // le prix) : le trajet dessiné est celui du prix, jamais un autre. Null :
+  // inconnus, jamais inventés (ni recalculés ici).
   int? _dureeTrajetMin;
+  List<LatLng>? _traceTrajet;
 
   // Véhicules proches du départ (même route, mêmes règles que l'accueil :
   // pseudonymes, positions arrondies), relus toutes les 20 s tant que
@@ -271,6 +273,7 @@ class _EcranDemandeInstantaneeState
     _services = null;
     _distanceKm = null;
     _dureeTrajetMin = null;
+    _traceTrajet = null;
     // L'aperçu du code promo portait sur l'ancien prix (le serveur revalide
     // de toute façon à la création).
     _codePromoValide = null;
@@ -341,22 +344,6 @@ class _EcranDemandeInstantaneeState
     return _geocoder(lieu.nom);
   }
 
-  /// Durée du trajet, sans bloquer l'écran ni le prix : seulement sans arrêt
-  /// (avec arrêts, l'itinéraire se découpe en jambes : pas d'heure affichée).
-  Future<void> _chargerDureeTrajet() async {
-    final dLat = _departLat, dLng = _departLng, aLat = _destinationLat, aLng = _destinationLng;
-    if (_arrets.isNotEmpty || dLat == null || dLng == null || aLat == null || aLng == null) {
-      if (mounted && _dureeTrajetMin != null) setState(() => _dureeTrajetMin = null);
-      return;
-    }
-    final generation = _generation;
-    final duree = await RoutingService.dureeMinutesVers(
-      depart: LatLng(dLat, dLng),
-      arrivee: LatLng(aLat, aLng),
-    );
-    if (mounted && generation == _generation) setState(() => _dureeTrajetMin = duree);
-  }
-
   /// Géocode un texte d'adresse via Nominatim (OSM, gratuit) — `null` si
   /// introuvable ou en cas d'erreur réseau, jamais d'exception.
   Future<LatLng?> _geocoder(String texte) async {
@@ -420,9 +407,12 @@ class _EcranDemandeInstantaneeState
         // Même distance sur chaque entrée (un seul trajet estimé) — voir
         // le commentaire de estimer_course, backend.
         _distanceKm = services.isNotEmpty ? services.first.distanceKm : null;
+        // Durée : seulement sans arrêt (avec arrêts, pas d'heure de dépose
+        // affichée). Tracé : tout le trajet, arrêts compris.
+        _dureeTrajetMin = services.isNotEmpty && _arrets.isEmpty ? services.first.dureeMinutes : null;
+        _traceTrajet = services.isNotEmpty ? decoderPolyline(services.first.itineraire) : null;
         _erreur = null;
       });
-      _chargerDureeTrajet();
     } on EstimationIndisponibleException catch (e) {
       if (!mounted || numero != _generation) return;
       setState(() {
@@ -942,6 +932,7 @@ class _EcranDemandeInstantaneeState
                           LatLng(a['latitude'] as double, a['longitude'] as double))
                       .toList(),
                   enCalcul: _calcul,
+                  trace: _traceTrajet,
                   vehicules: _vehiculesProches,
                 ),
               ),
@@ -1518,15 +1509,16 @@ class _BoutonRetourRond extends StatelessWidget {
   }
 }
 
-/// Aperçu carte de l'itinéraire départ → destination : affiche les deux
-/// marqueurs et le tracé réel (OSRM via [RoutingService]) une fois les deux
-/// points connus, avec repli sur une ligne droite si OSRM est indisponible
-/// (jamais de carte sans tracé — même logique fail-soft que le backend).
+/// Aperçu carte du trajet : départ, arrêts, destination, et le tracé de la
+/// route qui a servi au prix ([trace], renvoyé par le serveur avec le
+/// devis). Sans tracé (OSRM indisponible côté serveur), aucune ligne : jamais
+/// un trajet différent de celui qui a été chiffré.
 class _CarteApercuItineraire extends StatefulWidget {
   final LatLng? depart;
   final LatLng? destination;
   final List<LatLng> arrets;
   final bool enCalcul;
+  final List<LatLng>? trace;
 
   /// Véhicules proches du départ, vus de dessus (au plus 12 : un décor).
   final List<ConducteurProche> vehicules;
@@ -1536,6 +1528,7 @@ class _CarteApercuItineraire extends StatefulWidget {
     required this.destination,
     required this.arrets,
     required this.enCalcul,
+    this.trace,
     this.vehicules = const [],
   });
 
@@ -1548,49 +1541,36 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
   static const LatLng _centreParDefaut = LatLng(12.6392, -8.0029);
 
   final MapController _mapController = MapController();
-  List<LatLng>? _trace;
-  bool _chargementTrace = false;
-  List<LatLng>? _pointsRequete;
+  List<LatLng>? _pointsCadres;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _chargerSiNecessaire());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _cadrerSiNecessaire());
   }
 
   @override
   void didUpdateWidget(covariant _CarteApercuItineraire oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _chargerSiNecessaire();
+    _cadrerSiNecessaire();
   }
 
-  void _chargerSiNecessaire() {
+  /// Cadre la carte sur le trajet quand ses points changent.
+  void _cadrerSiNecessaire() {
     final depart = widget.depart;
     final destination = widget.destination;
     if (depart == null || destination == null) {
-      // Trajet en cours de changement : l'ancien tracé disparaît (appelé
-      // depuis didUpdateWidget, suivi d'un build : pas de setState).
-      _trace = null;
-      _pointsRequete = null;
-      _chargementTrace = false;
+      _pointsCadres = null;
       return;
     }
     final points = [depart, ...widget.arrets, destination];
-    if (listEquals(points, _pointsRequete)) return;
-
-    _pointsRequete = points;
-    _ajusterCamera(points);
-    _chargerTrace(points);
-  }
-
-  void _ajusterCamera(List<LatLng> points) {
+    if (listEquals(points, _pointsCadres)) return;
+    _pointsCadres = points;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final bounds = LatLngBounds.fromPoints(points);
       _mapController.fitCamera(
         CameraFit.bounds(
-          bounds: bounds,
+          bounds: LatLngBounds.fromPoints(points),
           padding: const EdgeInsets.fromLTRB(40, 60, 40, 30),
           maxZoom: 16,
         ),
@@ -1598,24 +1578,11 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
     });
   }
 
-  Future<void> _chargerTrace(List<LatLng> points) async {
-    setState(() => _chargementTrace = true);
-    final trace = await RoutingService.recupererItineraireMulti(points);
-    // Tracé d'un trajet qui n'est plus affiché : ignoré.
-    if (!mounted || !listEquals(points, _pointsRequete)) return;
-    setState(() {
-      // Repli ligne droite (segment par segment) si OSRM indisponible —
-      // jamais de carte sans tracé.
-      _trace = trace ?? points;
-      _chargementTrace = false;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final depart = widget.depart;
     final destination = widget.destination;
-    final pointsPrets = depart != null && destination != null;
+    final trace = widget.trace;
 
     return Stack(
       children: [
@@ -1632,11 +1599,11 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
           children: [
             const FondCarteTaama(),
             const CoucheCarteTaama(),
-            if (_trace != null)
+            if (trace != null)
               PolylineLayer(
                 polylines: [
                   Polyline(
-                    points: _trace!,
+                    points: trace,
                     strokeWidth: 4,
                     color: TaamaColors.primary,
                   ),
@@ -1724,11 +1691,11 @@ class _CarteApercuItineraireState extends State<_CarteApercuItineraire> {
             const AttributionCarteTaama(),
           ],
         ),
-        // Overlay de chargement uniquement pendant un calcul en cours (GPS
-        // ou tracé OSRM) — si le calcul est terminé mais que les coordonnées
-        // restent indisponibles (GPS refusé/échoué), on affiche juste la
-        // carte centrée sur Bamako plutôt qu'un spinner bloqué.
-        if (widget.enCalcul || (pointsPrets && _chargementTrace))
+        // Overlay de chargement uniquement pendant un calcul en cours (points
+        // du trajet ou prix) — si le calcul est terminé mais que les
+        // coordonnées restent indisponibles (GPS refusé/échoué), on affiche
+        // juste la carte centrée sur Bamako plutôt qu'un spinner bloqué.
+        if (widget.enCalcul)
           Container(
             color: Colors.black.withValues(alpha: 0.15),
             child: const Center(

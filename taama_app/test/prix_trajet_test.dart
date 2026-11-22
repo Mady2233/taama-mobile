@@ -6,9 +6,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:taama_app/screens/resultats_recherche_screen.dart';
 import 'package:taama_app/services/recherche_lieux.dart';
 import 'package:taama_app/utils/format.dart';
@@ -21,7 +23,7 @@ final _trajet = TrajetChoisi(
   destination: const PointTrajet.lieu(_aci),
 );
 
-String _services({required int prix, int devis = 1}) => jsonEncode([
+String _services({required int prix, int devis = 1, String? itineraire}) => jsonEncode([
       {
         'id': 2,
         'nom': 'Moto',
@@ -30,6 +32,8 @@ String _services({required int prix, int devis = 1}) => jsonEncode([
         'prix': prix,
         'distance_km': 4.2,
         'devis_id': devis,
+        'duree_minutes': 12,
+        'itineraire': itineraire,
       },
     ]);
 
@@ -37,8 +41,10 @@ String _services({required int prix, int devis = 1}) => jsonEncode([
 class _Serveur {
   final corps = <Map<String, dynamic>>[];
   final reponses = <Completer<http.Response>>[];
+  final adresses = <Uri>[];
 
   MockClient get client => MockClient((requete) {
+        adresses.add(requete.url);
         if (requete.url.path.endsWith('/trajets/estimer/')) {
           corps.add(jsonDecode(requete.body) as Map<String, dynamic>);
           final reponse = Completer<http.Response>();
@@ -180,6 +186,36 @@ void main() {
       expect(find.text(formaterFcfa(950)), findsOneWidget);
       expect(find.text(formaterFcfa(1100)), findsNothing);
       expect(_bouton(t).onPressed, isNotNull);
+    });
+  });
+
+  testWidgets('le tracé dessiné est celui du serveur, sans OSRM depuis le téléphone', (t) async {
+    final serveur = _Serveur();
+    await _ouvrir(t, serveur, () async {
+      // Trois points, encodés à part (algorithme de référence, en Python).
+      serveur.repondre(0, _services(prix: 900, itineraire: '_lalA~|wo@wj@~{Bwj@~{B'));
+      await t.pump();
+      await t.pump();
+
+      final couche = t.widget<PolylineLayer>(find.byType(PolylineLayer));
+      expect(couche.polylines.single.points, const [
+        LatLng(12.628, -7.992),
+        LatLng(12.635, -8.012),
+        LatLng(12.642, -8.032),
+      ]);
+      expect(serveur.adresses.where((u) => u.host.contains('osrm')), isEmpty);
+    });
+  });
+
+  testWidgets('sans tracé du serveur : aucune ligne inventée', (t) async {
+    final serveur = _Serveur();
+    await _ouvrir(t, serveur, () async {
+      serveur.repondre(0, _services(prix: 900));
+      await t.pump();
+      await t.pump();
+
+      expect(find.byType(PolylineLayer), findsNothing);
+      expect(serveur.adresses.where((u) => u.host.contains('osrm')), isEmpty);
     });
   });
 

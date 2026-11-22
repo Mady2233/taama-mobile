@@ -20,6 +20,13 @@ class ServiceCourse {
   final int? devisId;
   final Map<String, dynamic>? detail;
 
+  /// Durée (minutes) et tracé (polyline, précision 5) de la route qui a
+  /// servi au prix, du même appel OSRM côté serveur ; null s'ils sont
+  /// inconnus (OSRM indisponible, serveur plus ancien) : jamais remplacés par
+  /// un autre calcul.
+  final int? dureeMinutes;
+  final String? itineraire;
+
   /// Ce que le client peut offrir pour ce devis (limites du serveur). Null si
   /// la négociation est coupée ou impossible : la course est au prix du devis.
   final OffreLimites? offre;
@@ -38,6 +45,8 @@ class ServiceCourse {
     this.distanceKm,
     this.devisId,
     this.detail,
+    this.dureeMinutes,
+    this.itineraire,
     this.offre,
   });
 
@@ -70,6 +79,8 @@ class ServiceCourse {
       distanceKm: (json['distance_km'] as num?)?.toDouble(),
       devisId: (json['devis_id'] as num?)?.toInt(),
       detail: json['detail'] as Map<String, dynamic>?,
+      dureeMinutes: (json['duree_minutes'] as num?)?.toInt(),
+      itineraire: json['itineraire'] is String ? json['itineraire'] as String : null,
       offre: OffreLimites.depuisJson(json['offre']),
     );
   }
