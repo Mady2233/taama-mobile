@@ -448,6 +448,9 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
 
   Future<void> _demarrerSuiviEnLigne() async {
     if (!await _explicationPositionVue()) return;
+    // En ligne : c'est le moment où les notifications servent (demandes de
+    // course). Demandée ici, jamais au lancement ; un refus ne bloque rien.
+    await NotificationService.demanderPermissionSiBesoin();
     await _serviceLocalisationGenerale.demarrerSuiviPositionEnLigne();
   }
 

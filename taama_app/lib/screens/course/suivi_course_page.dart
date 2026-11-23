@@ -16,6 +16,7 @@ import '../../services/api_service.dart';
 import '../../services/config_app.dart';
 import '../../services/courses_en_cours.dart';
 import '../../services/location_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/recherche_lieux.dart';
 import '../../services/routing_service.dart';
 import '../../theme/taama_theme.dart';
@@ -174,6 +175,10 @@ class _SuiviCoursePageState extends State<SuiviCoursePage> with WidgetsBindingOb
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // La course est commandée : c'est le moment où les notifications servent
+    // (chauffeur trouvé, arrivé). Demandée ici, jamais au lancement ; un refus
+    // ne bloque rien.
+    unawaited(NotificationService.demanderPermissionSiBesoin());
     _chargerSolde();
     _rafraichir();
     _timerPolling =

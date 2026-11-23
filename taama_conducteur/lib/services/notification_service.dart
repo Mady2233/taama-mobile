@@ -64,9 +64,9 @@ Future<void> gestionnaireMessageArrierePlan(RemoteMessage message) async {
   if (demandeId == null || (type != 'nouvelle_demande' && type != 'demande_annulee')) return;
   try {
     final plugin = FlutterLocalNotificationsPlugin();
-    await plugin.initialize(
-      const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
-    );
+    // Mêmes réglages qu'au premier plan : sur iPhone, des réglages Android
+    // seuls font échouer l'initialisation.
+    await plugin.initialize(NotificationService.parametresNotificationsLocales);
     if (type == 'nouvelle_demande') {
       await SonnerieNotification.sonner(
         plugin,
@@ -118,6 +118,51 @@ class NotificationService {
     await EnregistrementJeton.enregistrer(jeton);
   }
 
+  /// Réglages des notifications locales. iOS : jamais de demande de
+  /// permission ici (Apple la veut au moment utile, voir
+  /// [demanderPermissionSiBesoin]) ; sans ces réglages, le plugin refuse de
+  /// démarrer sur iPhone (« iOS settings must be set »).
+  static const InitializationSettings parametresNotificationsLocales = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    iOS: DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    ),
+  );
+
+  /// Lit et demande l'autorisation ; remplacés dans les tests.
+  @visibleForTesting
+  static Future<AuthorizationStatus> Function() lireAutorisation =
+      () async => (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
+  @visibleForTesting
+  static Future<void> Function() demanderAutorisation = () => FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+  static Future<void>? _demandeEnCours;
+
+  /// Demande la permission des notifications au moment où elle sert :
+  /// quand le chauffeur passe en ligne, pour recevoir les demandes. Jamais au lancement. Seulement si
+  /// le chauffeur n'a encore rien répondu : un refus n'est jamais redemandé (iOS
+  /// ne le permet pas de toute façon). Une seule demande à la fois ; un
+  /// échec ne bloque rien.
+  static Future<void> demanderPermissionSiBesoin() {
+    return _demandeEnCours ??= () async {
+      try {
+        if (await lireAutorisation() == AuthorizationStatus.notDetermined) {
+          await demanderAutorisation();
+        }
+      } catch (e) {
+        debugPrint('Permission des notifications : $e');
+      } finally {
+        _demandeEnCours = null;
+      }
+    }();
+  }
+
   static DateTime? _dernierEssaiAuRetour;
   static const Duration intervalleRetour = Duration(minutes: 2);
 
@@ -141,25 +186,18 @@ class NotificationService {
   }
 
   static Future<void> initialiser() async {
-    // 1. Je demande la permission d'envoyer des notifications (obligatoire sur iOS,
-    // et recommandé sur Android 13+)
-    await _messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
+    // 1. Aucune demande de permission au lancement : voir
+    // demanderPermissionSiBesoin, appelée au moment utile quand le chauffeur passe en ligne.
 
     // 2. Je configure l'affichage des notifications locales (pour le premier plan)
     //    et je crée les canaux AVANT toute notification — sinon la toute
     //    première demande reçue app fermée tomberait sur un canal inexistant
     //    (Android la rangerait alors dans le canal par défaut, sans sonnerie).
     if (!kIsWeb) {
-      const parametresAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const parametres = InitializationSettings(android: parametresAndroid);
       // Toucher la sonnerie d'une demande (app en arrière-plan) : l'écran de
       // la demande s'ouvre, sans resonner.
       await _notificationsLocales.initialize(
-        parametres,
+        parametresNotificationsLocales,
         onDidReceiveNotificationResponse: (reponse) => _ouvrirDemandeTouchee(reponse.payload),
       );
       final android = _notificationsLocales.resolvePlatformSpecificImplementation<

@@ -34,7 +34,7 @@ const AndroidNotificationChannel _canalNotificationsTaama =
 Future<void> gestionnaireMessageArrierePlan(RemoteMessage message) async {}
 
 /// Gère tout ce qui concerne les notifications push :
-/// - Demande de permission à l'utilisateur
+/// - Demande de permission à l'utilisateur, au moment utile (jamais au lancement)
 /// - Récupération du token FCM (pour l'envoyer ensuite au backend)
 /// - Affichage des notifications quand l'app est ouverte au premier plan
 ///   (par défaut, Firebase n'affiche rien automatiquement si l'app est ouverte,
@@ -69,6 +69,51 @@ class NotificationService {
     await EnregistrementJeton.enregistrer(jeton);
   }
 
+  /// Réglages des notifications locales. iOS : jamais de demande de
+  /// permission ici (Apple la veut au moment utile, voir
+  /// [demanderPermissionSiBesoin]) ; sans ces réglages, le plugin refuse de
+  /// démarrer sur iPhone (« iOS settings must be set »).
+  static const InitializationSettings parametresNotificationsLocales = InitializationSettings(
+    android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    iOS: DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    ),
+  );
+
+  /// Lit et demande l'autorisation ; remplacés dans les tests.
+  @visibleForTesting
+  static Future<AuthorizationStatus> Function() lireAutorisation =
+      () async => (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
+  @visibleForTesting
+  static Future<void> Function() demanderAutorisation = () => FirebaseMessaging.instance.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+  static Future<void>? _demandeEnCours;
+
+  /// Demande la permission des notifications au moment où elle sert :
+  /// après une commande, pour suivre son chauffeur. Jamais au lancement. Seulement si
+  /// le client n'a encore rien répondu : un refus n'est jamais redemandé (iOS
+  /// ne le permet pas de toute façon). Une seule demande à la fois ; un
+  /// échec ne bloque rien.
+  static Future<void> demanderPermissionSiBesoin() {
+    return _demandeEnCours ??= () async {
+      try {
+        if (await lireAutorisation() == AuthorizationStatus.notDetermined) {
+          await demanderAutorisation();
+        }
+      } catch (e) {
+        debugPrint('Permission des notifications : $e');
+      } finally {
+        _demandeEnCours = null;
+      }
+    }();
+  }
+
   static DateTime? _dernierEssaiAuRetour;
   static const Duration intervalleRetour = Duration(minutes: 2);
 
@@ -92,22 +137,15 @@ class NotificationService {
   }
 
   static Future<void> initialiser() async {
-    // 1. Je demande la permission d'envoyer des notifications (obligatoire sur iOS,
-    // et recommandé sur Android 13+)
-    await _messaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
+    // 1. Aucune demande de permission au lancement : voir
+    // demanderPermissionSiBesoin, appelée au moment utile après une commande.
 
     // 2. Je configure l'affichage des notifications locales (pour le premier plan)
     //    et je crée le canal haute-importance AVANT toute notification —
     //    sinon la toute première notification reçue app fermée tomberait
     //    sur le canal par défaut (silencieux, pas de heads-up).
     if (!kIsWeb) {
-      const parametresAndroid = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const parametres = InitializationSettings(android: parametresAndroid);
-      await _notificationsLocales.initialize(parametres);
+      await _notificationsLocales.initialize(parametresNotificationsLocales);
       await _notificationsLocales
           .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>()
