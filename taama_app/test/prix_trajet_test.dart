@@ -219,6 +219,21 @@ void main() {
     });
   });
 
+  testWidgets('la feuille « Choisis ta catégorie » montre le départ choisi', (t) async {
+    final serveur = _Serveur();
+    await _ouvrir(t, serveur, () async {
+      serveur.repondre(0, _services(prix: 900));
+      await t.pump();
+      await t.pump();
+
+      await t.tap(find.text('Choisir mon véhicule'));
+      await t.pumpAndSettle();
+
+      expect(find.text('Hippodrome  →  ACI 2000', findRichText: true), findsOneWidget);
+      expect(find.textContaining('Ma position', findRichText: true), findsNothing);
+    });
+  });
+
   testWidgets('hors zone : le message du serveur, rien à commander', (t) async {
     final serveur = _Serveur();
     await _ouvrir(t, serveur, () async {

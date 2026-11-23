@@ -485,7 +485,9 @@ class _EcranDemandeInstantaneeState
     // d'autre ? » viendra avant le choix du véhicule.
     final choix = await afficherChoixVehicule(
       context,
-      destination: _texteDestination,
+      // Le départ du trajet chiffré, jamais « Ma position » par défaut.
+      depart: _trajet.depart.libelle,
+      destination: _trajet.destination.libelle,
       distanceKm: _distanceKm!,
       typePreselectionne: widget.typePreselectionne,
       services: services,
