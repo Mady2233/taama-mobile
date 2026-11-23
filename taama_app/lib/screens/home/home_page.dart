@@ -38,6 +38,7 @@ import '../portefeuille_screen.dart';
 import '../profil_screen.dart';
 import '../recherche_screen.dart';
 import '../../services/recherche_lieux.dart';
+import '../../services/zone_desservie.dart';
 import '../resultats_recherche_screen.dart';
 import '../verification_identite_page.dart';
 import 'home_screen.dart';
@@ -111,6 +112,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
   /// rafraîchissement des chauffeurs) : batterie et data.
   StreamSubscription<Position>? _suiviPosition;
   bool _localisationPermise = false;
+
+  /// Le premier essai de localisation est fini (réussi ou non) : sans
+  /// position après lui, la carte montre Bamako avec un message.
+  bool _positionEssayee = false;
   CourseActive? _courseActive;
   Timer? _minuteurConducteurs;
   // Vérification d'identité (facultative) : statut lu dans mon-profil/, et
@@ -388,6 +393,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
 
   Future<void> _obtenirPosition() async {
     try {
+      await _essayerPosition();
+    } finally {
+      if (mounted && !_positionEssayee) setState(() => _positionEssayee = true);
+    }
+  }
+
+  Future<void> _essayerPosition() async {
+    try {
       if (!await Geolocator.isLocationServiceEnabled()) return;
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -480,11 +493,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
     }
   }
 
+  /// Ce que montre la carte (voir carteAccueil, zone_desservie.dart).
+  CarteAccueil get _carte => carteAccueil(_positionClient, positionEssayee: _positionEssayee);
+
   /// [silencieux] : pas d'indicateur « Recherche… » (rafraîchissement auto),
   /// pour éviter que la pastille clignote toutes les 20 s.
   Future<void> _chargerConducteursProches({bool silencieux = false}) async {
     if (_requeteConducteursEnCours) return;
-    final position = _positionClient;
+    final position = _carte.pointChauffeurs;
     if (position == null) {
       if (mounted && _chargementConducteurs) {
         setState(() => _chargementConducteurs = false);
@@ -601,7 +617,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver, RouteA
       services: const [],
       suggestions: _suggestions,
       conducteursProches: _conducteurs,
-      positionClient: _positionClient,
+      // Hors zone : pas de point au bout du monde, la carte reste sur Bamako.
+      positionClient: _carte.position,
+      messageCarte: _carte.message,
       precisionPositionM: _precisionPositionM,
       capPosition: _capPosition,
       positionApproximative: _positionApproximative,

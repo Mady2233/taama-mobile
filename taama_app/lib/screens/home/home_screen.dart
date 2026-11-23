@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../services/zone_desservie.dart';
 import '../../theme/taama_theme.dart';
 import '../../utils/format.dart';
 import '../../widgets/couche_carte_taama.dart';
@@ -92,6 +93,7 @@ class HomeScreen extends StatefulWidget {
     this.suggestions = const [],
     this.conducteursProches = const [],
     this.positionClient,
+    this.messageCarte,
     this.precisionPositionM,
     this.capPosition,
     this.positionApproximative = false,
@@ -133,6 +135,11 @@ class HomeScreen extends StatefulWidget {
   final List<SuggestionDestination> suggestions;
   final List<ConducteurProche> conducteursProches;
   final LatLng? positionClient;
+
+  /// La carte montre Bamako faute de mieux (client hors de la zone
+  /// desservie, ou position inconnue) : ce message remplace celui des
+  /// chauffeurs proches. Null : la carte suit le client.
+  final String? messageCarte;
 
   /// Précision de [positionClient] en mètres (cercle autour du point) ;
   /// null : inconnue, pas de cercle.
@@ -237,7 +244,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _suivre = true;
     await widget.onRecentrerCarte?.call();
     if (!mounted) return;
-    final p = widget.positionClient;
+    // Hors zone ou sans position : retour sur Bamako, jamais au bout du monde.
+    final p = widget.positionClient ?? (widget.messageCarte != null ? centreBamako : null);
     if (p != null) _deplacerCarte(p);
   }
 
@@ -463,12 +471,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         SizedBox(
           width: double.infinity,
           child: _PastilleProximite(
-            texte: texteProximite(
-              chargement: widget.chargementConducteurs,
-              nombre: widget.conducteursProches.length,
-              minutes: _minutesLaPlusCourte(widget.conducteursProches),
-            ),
-            actif: widget.conducteursProches.isNotEmpty,
+            texte: widget.messageCarte ??
+                texteProximite(
+                  chargement: widget.chargementConducteurs,
+                  nombre: widget.conducteursProches.length,
+                  minutes: _minutesLaPlusCourte(widget.conducteursProches),
+                ),
+            actif: widget.messageCarte == null && widget.conducteursProches.isNotEmpty,
             onTap: widget.onActualiser,
           ),
         ),
