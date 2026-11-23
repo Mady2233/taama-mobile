@@ -125,8 +125,9 @@ void main() {
 
   testWidgets('heures : arrivée estimée et dépose (attente + trajet), à l’heure fixée', (t) async {
     await _ouvrir(t, [_service(id: 1, nom: 'Moto', disponible: true, prix: 1400, devisId: 10, eta: 4)], duree: 18);
-    expect(find.text('Arrivée estimée : 14h38 · 18\u00a0min (13,7\u00a0km)'), findsOneWidget);
-    expect(find.text('4\u00a0min d’attente · Dépose à 14h42'), findsOneWidget);
+    // Durée sans la circulation : toujours une estimation.
+    expect(find.text('Arrivée estimée vers 14h38 · environ 18\u00a0min (13,7\u00a0km)'), findsOneWidget);
+    expect(find.text('4\u00a0min d’attente · Dépose vers 14h42'), findsOneWidget);
   });
 
   testWidgets('durée du trajet inconnue : ni arrivée ni dépose inventées', (t) async {

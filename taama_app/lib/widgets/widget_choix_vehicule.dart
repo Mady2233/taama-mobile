@@ -14,7 +14,7 @@ import 'taama/illustration_vehicule.dart';
 /// Le client touche une carte (elle s'entoure), puis « Continuer ». Un
 /// service sans devis propose un repli au toucher.
 ///
-/// [dureeTrajetMinutes] : durée du trajet (OSRM), pour « Dépose à 14h42 » et
+/// [dureeTrajetMinutes] : durée du trajet (OSRM), pour « Dépose vers 14h42 » et
 /// l'arrivée estimée ; null : ces heures ne sont pas affichées, jamais
 /// inventées. [horloge] : l'heure de référence (les tests la fixent).
 Future<Map<String, dynamic>?> afficherChoixVehicule(
@@ -320,8 +320,10 @@ class _EnTeteTrajet extends StatelessWidget {
     final duree = dureeTrajetMinutes;
     final detail = duree == null
         ? km
-        : 'Arrivée estimée : ${formaterHeure(maintenant.add(Duration(minutes: duree)))}'
-            ' · $duree\u00a0min ($km)';
+        // Durée d'OSRM, sans la circulation : toujours présentée comme une
+        // estimation (« vers », « environ »), jamais comme une promesse.
+        : 'Arrivée estimée vers ${formaterHeure(maintenant.add(Duration(minutes: duree)))}'
+            ' · environ $duree\u00a0min ($km)';
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
@@ -428,7 +430,7 @@ class _CarteService extends StatelessWidget {
         : service.disponible && eta != null
             ? [
                 '$eta\u00a0min d’attente',
-                if (depose != null) 'Dépose à ${formaterHeure(depose!)}',
+                if (depose != null) 'Dépose vers ${formaterHeure(depose!)}',
               ].join(' · ')
             : 'Recherche à la commande';
     final badges = [
