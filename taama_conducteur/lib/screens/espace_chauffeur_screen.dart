@@ -32,6 +32,7 @@ import '../services/notification_service.dart';
 import '../services/polling_premier_plan.dart';
 import '../services/sonnerie_service.dart';
 import '../services/verification_sonnerie.dart';
+import '../services/zone_desservie.dart';
 import '../theme/couleurs_taama.dart';
 import '../utils/format.dart';
 import '../widgets/alerte_sonnerie.dart';
@@ -39,6 +40,7 @@ import '../widgets/couche_carte_taama.dart';
 import '../widgets/dialogue_deconnexion.dart';
 import '../widgets/voile_deconnexion.dart';
 import '../widgets/illustration_vehicule.dart';
+import '../widgets/message_carte.dart';
 import '../widgets/vehicule_vu_dessus.dart';
 import '../widgets/widget_avatar_conducteur.dart';
 import 'connexion_screen.dart';
@@ -56,7 +58,6 @@ import 'courier_livreur_screen.dart';
 import 'inscription_chauffeur_screen.dart';
 import '../widgets/widget_annulation.dart';
 
-const LatLng _centreBamako = LatLng(12.6392, -8.0029);
 
 class EcranEspaceChauffeur extends StatefulWidget {
   const EcranEspaceChauffeur({super.key});
@@ -103,6 +104,13 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
   final MapController _carte = MapController();
   bool _cartePrete = false;
   LatLng? _positionChauffeur;
+
+  /// Le premier essai de localisation est fini (réussi ou non) : sans
+  /// position après lui, la carte montre Bamako avec un message.
+  bool _positionEssayee = false;
+
+  /// Ce que montre la carte (voir carteEspace, zone_desservie.dart).
+  CarteEspace get _carteVue => carteEspace(_positionChauffeur, positionEssayee: _positionEssayee);
 
   /// Direction suivie (radians depuis le nord), seulement en mouvement : à
   /// l'arrêt, le GPS renvoie un cap qui ne veut rien dire.
@@ -180,6 +188,14 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
 
   Future<void> _localiser() async {
     try {
+      await _essayerLocalisation();
+    } finally {
+      if (mounted && !_positionEssayee) setState(() => _positionEssayee = true);
+    }
+  }
+
+  Future<void> _essayerLocalisation() async {
+    try {
       if (!await Geolocator.isLocationServiceEnabled()) return;
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
@@ -203,7 +219,8 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
           _capChauffeur = p.heading * 3.141592653589793 / 180;
         }
       });
-      if (_cartePrete) _carte.move(point, 15.5);
+      // Hors zone : la carte reste sur Bamako, jamais au bout du monde.
+      if (_cartePrete) _carte.move(_carteVue.centre, 15.5);
     } catch (e) {
       if (kDebugMode) debugPrint('[Carte] Position indisponible : $e');
     }
@@ -744,7 +761,14 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     final hautSecurite = MediaQuery.paddingOf(context).top;
     // Attribution OSM/MapTiler en haut à gauche, sous la barre flottante :
     // la feuille du bas (qui monte et descend) ne la recouvre jamais.
-    final margeAttribution = EdgeInsets.fromLTRB(8, hautSecurite + 76, 8, 8);
+    final margeAttributionSansMessage = EdgeInsets.fromLTRB(8, hautSecurite + 76, 8, 8);
+
+    final carteVue = _carteVue;
+    final message = carteVue.message;
+    // Message sous la barre du haut : l'attribution descend d'autant.
+    final margeAttribution = message == null
+        ? margeAttributionSansMessage
+        : margeAttributionSansMessage.copyWith(top: margeAttributionSansMessage.top + _hauteurMessageCarte);
 
     final ecran = Scaffold(
       backgroundColor: CouleursTaama.sable,
@@ -755,14 +779,14 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
             child: FlutterMap(
               mapController: _carte,
               options: MapOptions(
-                initialCenter: _positionChauffeur ?? _centreBamako,
+                initialCenter: carteVue.centre,
                 initialZoom: 15,
                 interactionOptions: const InteractionOptions(
                   flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                 ),
                 onMapReady: () {
                   _cartePrete = true;
-                  final p = _positionChauffeur;
+                  final p = _carteVue.position;
                   if (p != null) _carte.move(p, 15.5);
                 },
               ),
@@ -776,11 +800,11 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
                     ),
                   ],
                 ),
-                if (_positionChauffeur != null)
+                if (carteVue.position != null)
                   MarkerLayer(
                     markers: [
                       Marker(
-                        point: _positionChauffeur!,
+                        point: carteVue.position!,
                         width: 80,
                         height: 80,
                         child: _MarqueurChauffeur(
@@ -812,6 +836,15 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
               ),
             ),
           ),
+
+          // 2 bis. Hors zone ou sans position : la carte montre Bamako, dit-on.
+          if (message != null)
+            Positioned(
+              top: hautSecurite + 72,
+              left: 14,
+              right: 14,
+              child: MessageCarte(message),
+            ),
 
           // 3. Feuille du bas glissable
           DraggableScrollableSheet(
@@ -1193,6 +1226,10 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
 const List<BoxShadow> _ombreCarte = [
   BoxShadow(color: CouleursTaama.ombreLegere, blurRadius: 12, offset: Offset(0, 4)),
 ];
+
+/// Place réservée sous la barre du haut au message de la carte (deux lignes
+/// à 130 % comprises), pour que l'attribution ne passe jamais dessous.
+const double _hauteurMessageCarte = 64;
 
 const List<BoxShadow> _ombreFlottante = [
   BoxShadow(color: CouleursTaama.ombre, blurRadius: 16, offset: Offset(0, 6)),
