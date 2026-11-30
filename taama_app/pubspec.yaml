@@ -84,6 +84,9 @@ flutter:
   assets:
     - assets/fonts/OFL-Sora.txt
     - assets/fonts/OFL-Manrope.txt
+    # Photos des catégories (illustration_vehicule.dart). Sans cette ligne,
+    # les fichiers ne partent pas dans l'app et les vignettes restent vides.
+    - assets/vehicules/
   fonts:
     - family: Sora
       fonts:

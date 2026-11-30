@@ -78,6 +78,9 @@ flutter:
 
   assets:
     - assets/sons/
+    # Photos des catégories (illustration_vehicule.dart). Sans cette ligne,
+    # les fichiers ne partent pas dans l'app et la vignette reste vide.
+    - assets/vehicules/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

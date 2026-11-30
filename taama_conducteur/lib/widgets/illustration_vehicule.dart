@@ -3,17 +3,32 @@
 // Même fichier que taama_app/lib/widgets/taama/illustration_vehicule.dart :
 // ici, la carte du véhicule sur l'accueil du chauffeur.
 //
-// Illustrations des catégories (vue de côté, avant à droite), dessinées en
-// code : nettes à toute taille, aucune image à charger, propres à Taama.
-// Carrosseries en dégradé avec reflets, vitres teintées, jantes, feux LED.
-// « Confort » se distingue nettement de « Voiture » : berline longue noire
-// laquée, chromes, grandes jantes.
+// Illustrations des catégories. Moto, Voiture, Confort et 4x4 sont des
+// photos détourées (assets/vehicules/, WebP 600 × 450, fond transparent,
+// véhicules calés sur la même ligne de sol pour que leurs tailles se
+// comparent). Le tricycle n'a pas encore de photo : il garde son dessin en
+// code, comme les quatre autres avant lui — dessins conservés plus bas, ils
+// servent aussi de secours si une image manque.
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 enum GenreVehicule { moto, voiture, confort, quatreQuatre, tricycle }
+
+/// Photo de chaque catégorie. Absente de cette table (tricycle) : le dessin
+/// en code prend le relais. Les fichiers sont déclarés dans pubspec.yaml,
+/// sinon ils ne sont pas embarqués dans l'app.
+const Map<GenreVehicule, String> imagesVehicules = {
+  GenreVehicule.moto: 'assets/vehicules/moto.webp',
+  GenreVehicule.voiture: 'assets/vehicules/voiture.webp',
+  GenreVehicule.confort: 'assets/vehicules/climatise.webp',
+  GenreVehicule.quatreQuatre: 'assets/vehicules/4x4.webp',
+};
+
+/// Rapport des photos (600 × 450) : la vignette garde ce rapport, quelle que
+/// soit la place offerte.
+const double _ratioPhoto = 600 / 450;
 
 /// Le genre d'illustration d'un service : type de véhicule du serveur, et
 /// climatisation pour distinguer Confort de Voiture.
@@ -29,12 +44,36 @@ class IllustrationVehicule extends StatelessWidget {
 
   final GenreVehicule genre;
 
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: AspectRatio(
+  /// Le dessin en code : pour le tricycle, et en secours d'une image
+  /// illisible — jamais de vignette vide.
+  Widget _dessin() => AspectRatio(
         aspectRatio: _l / _h,
         child: CustomPaint(painter: _Illustration(genre)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final chemin = imagesVehicules[genre];
+    if (chemin == null) return ExcludeSemantics(child: _dessin());
+
+    return ExcludeSemantics(
+      child: AspectRatio(
+        aspectRatio: _ratioPhoto,
+        child: LayoutBuilder(
+          builder: (context, contraintes) {
+            // Décodée à la taille réellement affichée : une vignette de 76
+            // points en occupe 228 sur un écran à densité 3, pas 600 — sans
+            // cacheWidth, chaque image coûterait 1 Mo de mémoire.
+            final largeur = contraintes.maxWidth.isFinite ? contraintes.maxWidth : _l;
+            final pixels = (largeur * MediaQuery.devicePixelRatioOf(context)).round();
+            return Image.asset(
+              chemin,
+              fit: BoxFit.contain,
+              cacheWidth: pixels.clamp(1, 600),
+              errorBuilder: (context, erreur, trace) => _dessin(),
+            );
+          },
+        ),
       ),
     );
   }
