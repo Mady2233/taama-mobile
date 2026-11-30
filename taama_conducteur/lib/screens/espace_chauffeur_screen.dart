@@ -35,6 +35,7 @@ import '../services/verification_sonnerie.dart';
 import '../services/zone_desservie.dart';
 import '../theme/couleurs_taama.dart';
 import '../utils/format.dart';
+import '../widgets/alerte_position.dart';
 import '../widgets/alerte_sonnerie.dart';
 import '../widgets/couche_carte_taama.dart';
 import '../widgets/dialogue_deconnexion.dart';
@@ -83,6 +84,11 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     action: _rafraichirTout,
   );
   static const String _cleExplicationPosition = 'explication_position_en_ligne_vue';
+  // En ligne, mais le serveur ne reçoit plus sa position : il ne recevra
+  // aucune demande. Relu à chaque rafraîchissement (voir
+  // _resynchroniserDisponibilite).
+  bool _positionPerdue = false;
+  DateTime? _derniereRelanceSuivi;
   bool _explicationOuverte = false;
   bool _explicationRefusee = false;
   bool _chargementInitial = true;
@@ -458,9 +464,37 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
         );
         await _demarrerSuiviEnLigne();
       }
+
+      // Le suivi tourne, mais plus rien n'arrive au serveur depuis plus de
+      // 45 s : le chauffeur n'est proposé à personne. On le lui dit, et on
+      // relance une fois — un service tué par le téléphone repart souvent.
+      final perdue = profil['disponible'] == true &&
+          _serviceLocalisationGenerale.positionPerdueMaintenant();
+      if (mounted && perdue != _positionPerdue) {
+        setState(() => _positionPerdue = perdue);
+      }
+      if (perdue) await _relancerSuiviSiBesoin();
     } catch (e) {
       debugPrint('[Disponibilite] Erreur resynchronisation : $e');
     }
+  }
+
+  /// Relance le suivi quand la position n'arrive plus. Au plus une fois par
+  /// minute : si la cause persiste (économie de batterie, GPS coupé),
+  /// marteler ne répare rien — c'est l'avertissement qui prend le relais.
+  Future<void> _relancerSuiviSiBesoin() async {
+    final maintenant = DateTime.now();
+    final derniere = _derniereRelanceSuivi;
+    if (derniere != null && maintenant.difference(derniere) < const Duration(minutes: 1)) {
+      return;
+    }
+    _derniereRelanceSuivi = maintenant;
+    debugPrint('[Disponibilite] Position non reçue par le serveur — relance du suivi');
+    // prevenirServeur: false — il reste en ligne côté serveur, on ne fait
+    // que repartir le flux GPS.
+    await _serviceLocalisationGenerale.arreterSuiviPositionEnLigne(prevenirServeur: false);
+    if (!mounted) return;
+    await _serviceLocalisationGenerale.demarrerSuiviPositionEnLigne();
   }
 
   Future<void> _demarrerSuiviEnLigne() async {
@@ -1091,6 +1125,14 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
                       onTap: _surToggle,
                     ),
                     const SizedBox(height: 12),
+                    // Avant la sonnerie : ne pas être vu est plus grave que
+                    // ne pas entendre.
+                    if (disponible && _positionPerdue) ...[
+                      AlertePositionPerdue(
+                        onRegler: () => _reglerSonnerie(ProblemeSonnerie.economieBatterie),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (disponible && _problemesSonnerie.isNotEmpty) ...[
                       AlerteSonnerie(problemes: _problemesSonnerie, onRegler: _reglerSonnerie),
                       const SizedBox(height: 12),

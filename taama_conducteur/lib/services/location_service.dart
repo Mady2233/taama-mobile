@@ -35,6 +35,10 @@ class LocationService {
   // serveur sort alors le chauffeur des candidats, plutôt que de le croire
   // présent à un endroit périmé.
   static const Duration _ageMaxMesure = Duration(seconds: 30);
+  // Fenêtre de fraîcheur du serveur (FENETRE_FRAICHEUR_POSITION_SECONDES,
+  // trajets/models.py) : passé ce délai sans position acceptée, le chauffeur
+  // n'est plus proposé aux clients, même si l'app le dit « en ligne ».
+  static const Duration fenetreFraicheurServeur = Duration(seconds: 45);
   // Gate anti-rafale : mouvement (distanceFilter) et heartbeat peuvent se
   // déclencher quasi simultanément ; au plus un envoi réseau toutes les 4s,
   // pour rester largement sous le throttle backend (30/min).
@@ -95,6 +99,12 @@ class LocationService {
   Position? _dernierePosition;
   Position? _derniereEnvoyee;
   DateTime? _dernierEnvoiLe;
+  // Dernier envoi ACCEPTÉ par le serveur, pas seulement tenté : un échec
+  // réseau ne le met pas à jour. C'est lui qui dit si le chauffeur est
+  // encore visible (voir positionPerdue) — _dernierEnvoiLe, posé avant
+  // l'appel, ne sert qu'à espacer les envois.
+  DateTime? _dernierSuccesLe;
+  DateTime? _enLigneDepuis;
   // Âge d'une mesure : depuis que son horodatage a changé, sur l'horloge du
   // téléphone. Jamais horloge du téléphone contre heure du GPS : sur un
   // téléphone mal réglé, le chauffeur ne serait plus jamais envoyé.
@@ -114,6 +124,56 @@ class LocationService {
 
   bool get connecte => _connecte;
   bool get enLigne => _enLigne;
+
+  /// Dernière position acceptée par le serveur depuis le passage en ligne.
+  DateTime? get dernierSuccesEnvoi => _dernierSuccesLe;
+
+  /// En ligne, mais le serveur ne voit plus ce chauffeur : il ne reçoit plus
+  /// aucune demande. Arrive quand le téléphone tue le service de position
+  /// (économie de batterie, surcouches Tecno/Infinix/Xiaomi) ou que le
+  /// réseau est coupé depuis un moment — l'app affichait « en ligne » sans
+  /// rien dire. [enLigneDepuis] sert tant qu'aucune position n'est partie.
+  static bool positionPerdue({
+    required bool enLigne,
+    required DateTime? dernierSucces,
+    required DateTime? enLigneDepuis,
+    required DateTime maintenant,
+  }) {
+    if (!enLigne) return false;
+    final reference = dernierSucces ?? enLigneDepuis;
+    if (reference == null) return false;
+    return maintenant.difference(reference) > fenetreFraicheurServeur;
+  }
+
+  /// Envoi de la position au serveur ; remplacé dans les tests.
+  @visibleForTesting
+  static Future<void> Function({required double lat, required double lng}) envoyerPosition =
+      ApiService.envoyerPositionChauffeur;
+
+  /// Envoie la position et note l'heure UNIQUEMENT si le serveur l'accepte.
+  /// Un échec (réseau coupé, serveur injoignable) laisse
+  /// [dernierSuccesEnvoi] tel quel : au bout de 45 s, [positionPerdue]
+  /// devient vrai et l'écran avertit le chauffeur, au lieu de le laisser
+  /// attendre des courses qui n'arriveront jamais.
+  @visibleForTesting
+  Future<void> envoyerEtNoter(double lat, double lng) async {
+    try {
+      await envoyerPosition(lat: lat, lng: lng);
+      _dernierSuccesLe = DateTime.now();
+      // Jamais de position dans les journaux d'une release (logcat).
+      if (kDebugMode) debugPrint('[LocationService] Position poussée');
+    } catch (e) {
+      debugPrint('[LocationService] Erreur envoi position REST : $e');
+    }
+  }
+
+  /// [positionPerdue] pour ce service, à l'instant présent.
+  bool positionPerdueMaintenant({DateTime? maintenant}) => positionPerdue(
+        enLigne: _enLigne,
+        dernierSucces: _dernierSuccesLe,
+        enLigneDepuis: _enLigneDepuis,
+        maintenant: maintenant ?? DateTime.now(),
+      );
 
   /// demarrerEnvoiPosition a déjà été appelé pour ce canal (même sans
   /// succès, autorisation refusée par exemple) : ne pas le rappeler à chaque
@@ -388,6 +448,7 @@ class LocationService {
     // verraient _enLigne encore à false et démarreraient chacun leur propre
     // stream + timer, avec fuite de celui écrasé sans jamais être annulé.
     _enLigne = true;
+    _enLigneDepuis = DateTime.now();
     final generation = _generationEnLigne;
 
     final permissionsOk = await _verifierPermissions();
@@ -449,12 +510,14 @@ class LocationService {
     _timerHeartbeat = null;
     _oublierMesures();
     _enLigne = false;
+    _enLigneDepuis = null;
   }
 
   void _oublierMesures() {
     _dernierePosition = null;
     _derniereEnvoyee = null;
     _dernierEnvoiLe = null;
+    _dernierSuccesLe = null;
     _horodatageDerniereMesure = null;
     _mesureRecueLe = null;
   }
@@ -488,16 +551,7 @@ class LocationService {
     _derniereEnvoyee = position;
     _dernierEnvoiLe = maintenant;
 
-    try {
-      await ApiService.envoyerPositionChauffeur(
-        lat: position.latitude,
-        lng: position.longitude,
-      );
-      // Jamais de position dans les journaux d'une release (logcat).
-      if (kDebugMode) debugPrint('[LocationService] Position poussée');
-    } catch (e) {
-      debugPrint('[LocationService] Erreur envoi position REST : $e');
-    }
+    await envoyerEtNoter(position.latitude, position.longitude);
   }
 
   /// Arrête le suivi GPS "en ligne" et signale la déconnexion au serveur
@@ -511,6 +565,7 @@ class LocationService {
     _timerHeartbeat?.cancel();
     _timerHeartbeat = null;
     _oublierMesures();
+    _enLigneDepuis = null;
     if (!_enLigne) return;
     _enLigne = false;
     if (!prevenirServeur) return;

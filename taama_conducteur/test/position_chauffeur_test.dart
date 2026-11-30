@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:taama_conducteur/services/api_service.dart';
 import 'package:taama_conducteur/services/geometrie_itineraire.dart';
 import 'package:taama_conducteur/services/location_service.dart';
 import 'package:taama_conducteur/services/polling_premier_plan.dart';
@@ -28,6 +29,97 @@ String _lire(String chemin) => File(chemin).readAsStringSync();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('envoyerEtNoter', () {
+    tearDown(() => LocationService.envoyerPosition = ApiService.envoyerPositionChauffeur);
+
+    test('accepte par le serveur : l heure est notee', () async {
+      LocationService.envoyerPosition = ({required lat, required lng}) async {};
+      final service = LocationService();
+      expect(service.dernierSuccesEnvoi, isNull);
+
+      await service.envoyerEtNoter(12.64, -8.0);
+
+      expect(service.dernierSuccesEnvoi, isNotNull);
+    });
+
+    test('echec reseau : rien n est note, le chauffeur sera averti', () async {
+      // Sans ca, une coupure passerait pour un envoi reussi et l app
+      // continuerait d afficher « en ligne » sans que personne ne le voie.
+      LocationService.envoyerPosition = ({required lat, required lng}) async {
+        throw Exception('reseau coupe');
+      };
+      final service = LocationService();
+
+      await service.envoyerEtNoter(12.64, -8.0);
+
+      expect(service.dernierSuccesEnvoi, isNull);
+    });
+
+    test('une reussite puis un echec : l heure reste celle de la reussite', () async {
+      var echoue = false;
+      LocationService.envoyerPosition = ({required lat, required lng}) async {
+        if (echoue) throw Exception('reseau coupe');
+      };
+      final service = LocationService();
+      await service.envoyerEtNoter(12.64, -8.0);
+      final reussite = service.dernierSuccesEnvoi;
+
+      echoue = true;
+      await service.envoyerEtNoter(12.65, -8.01);
+
+      expect(service.dernierSuccesEnvoi, reussite);
+    });
+  });
+
+  group('positionPerdue', () {
+    final maintenant = DateTime(2026, 11, 30, 14, 0, 0);
+    bool perdue({bool enLigne = true, int? succesIlYa, int? enLigneIlYa = 300}) =>
+        LocationService.positionPerdue(
+          enLigne: enLigne,
+          dernierSucces: succesIlYa == null ? null : maintenant.subtract(Duration(seconds: succesIlYa)),
+          enLigneDepuis: enLigneIlYa == null ? null : maintenant.subtract(Duration(seconds: enLigneIlYa)),
+          maintenant: maintenant,
+        );
+
+    test('hors ligne : jamais d’alerte', () {
+      expect(perdue(enLigne: false, succesIlYa: 600), isFalse);
+    });
+
+    test('position acceptée à l’instant, ou il y a 44 s : rien à signaler', () {
+      expect(perdue(succesIlYa: 0), isFalse);
+      expect(perdue(succesIlYa: 44), isFalse);
+    });
+
+    test('plus rien d’accepté depuis plus de 45 s : le serveur ne le voit plus', () {
+      // La fenêtre du serveur (FENETRE_FRAICHEUR_POSITION_SECONDES) : au-delà,
+      // il n’est plus proposé aux clients.
+      expect(perdue(succesIlYa: 46), isTrue);
+      expect(perdue(succesIlYa: 600), isTrue);
+    });
+
+    test('vient de passer en ligne, rien encore envoyé : on laisse le temps', () {
+      expect(perdue(succesIlYa: null, enLigneIlYa: 10), isFalse);
+      expect(perdue(succesIlYa: null, enLigneIlYa: 44), isFalse);
+    });
+
+    test('en ligne depuis une minute sans rien envoyer : alerte', () {
+      expect(perdue(succesIlYa: null, enLigneIlYa: 61), isTrue);
+    });
+
+    test('rien de connu : pas d’alerte au démarrage', () {
+      expect(perdue(succesIlYa: null, enLigneIlYa: null), isFalse);
+    });
+
+    test('un envoi réussi prime sur l’heure de passage en ligne', () {
+      // En ligne depuis 10 min, mais une position acceptée il y a 5 s.
+      expect(perdue(succesIlYa: 5, enLigneIlYa: 600), isFalse);
+    });
+
+    test('la fenêtre est bien celle du serveur', () {
+      expect(LocationService.fenetreFraicheurServeur, const Duration(seconds: 45));
+    });
+  });
 
   group('doitEnvoyerPosition', () {
     test('premier envoi : oui', () {
