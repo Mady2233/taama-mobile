@@ -320,6 +320,8 @@ class ApiService {
     File? permis,
     File? assurance,
     File? photo,
+    File? plaquePhoto,
+    File? vehiculePhoto,
     String? numeroCaisse,
   }) async {
     final requete = http.MultipartRequest(
@@ -336,6 +338,15 @@ class ApiService {
     }
     if (photo != null) {
       requete.files.add(await http.MultipartFile.fromPath('photo', photo.path));
+    }
+    // Noms attendus par le serveur (soumettre_verification). Facultatifs
+    // là-bas tant que des apps plus anciennes sont en service ; cette
+    // version-ci les exige avant l'envoi.
+    if (plaquePhoto != null) {
+      requete.files.add(await http.MultipartFile.fromPath('plaque_photo', plaquePhoto.path));
+    }
+    if (vehiculePhoto != null) {
+      requete.files.add(await http.MultipartFile.fromPath('vehicule_photo', vehiculePhoto.path));
     }
     if (numeroCaisse != null && numeroCaisse.isNotEmpty) {
       requete.fields['numero_caisse'] = numeroCaisse;

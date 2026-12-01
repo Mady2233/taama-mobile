@@ -49,6 +49,10 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
   File? _permis;
   File? _assurance;
   File? _photo;
+  // Demandées à tous, moto comprise : la plaque saisie se vérifie sur
+  // photo, et le véhicule permet de reconnaître ce qui roule vraiment.
+  File? _plaque;
+  File? _vehicule;
   final TextEditingController _controleurNumeroCaisse = TextEditingController();
 
   final ImagePicker _picker = ImagePicker();
@@ -193,6 +197,18 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
         return;
       }
     }
+    if (_plaque == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ajoute une photo de ta plaque.')),
+      );
+      return;
+    }
+    if (_vehicule == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ajoute une photo de ton véhicule.')),
+      );
+      return;
+    }
     if (!_aPhotoProfil && _photo == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ajoute une photo de toi.')),
@@ -207,6 +223,8 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
         permis: _permis,
         assurance: _assurance,
         photo: _photo,
+        plaquePhoto: _plaque,
+        vehiculePhoto: _vehicule,
         numeroCaisse: _estMoto ? _controleurNumeroCaisse.text.trim() : null,
       );
 
@@ -228,7 +246,9 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
 
   // ─── Progression ───
 
-  int get _nbRequis => (_estMoto ? 2 : 3) + (_aPhotoProfil ? 0 : 1);
+  // Pièce + (caisse | permis + assurance) + plaque + véhicule, et la photo
+  // de soi tant qu'elle n'est pas déjà au profil.
+  int get _nbRequis => (_estMoto ? 2 : 3) + 2 + (_aPhotoProfil ? 0 : 1);
 
   int get _nbFournis {
     var n = _piece != null ? 1 : 0;
@@ -238,6 +258,8 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
       if (_permis != null) n++;
       if (_assurance != null) n++;
     }
+    if (_plaque != null) n++;
+    if (_vehicule != null) n++;
     if (!_aPhotoProfil && _photo != null) n++;
     return n;
   }
@@ -473,6 +495,22 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
             onTap: () => _choisirPhoto((f) => _assurance = f),
           ),
         ],
+        _CarteDocument(
+          nuit: nuit,
+          icone: Icons.pin_rounded,
+          titre: 'Photo de la plaque',
+          aide: 'Le numéro bien lisible, de près',
+          photo: _plaque,
+          onTap: () => _choisirPhoto((f) => _plaque = f),
+        ),
+        _CarteDocument(
+          nuit: nuit,
+          icone: Icons.directions_car_rounded,
+          titre: 'Photo du véhicule',
+          aide: 'Le véhicule entier, de côté, en plein jour',
+          photo: _vehicule,
+          onTap: () => _choisirPhoto((f) => _vehicule = f),
+        ),
         if (!_aPhotoProfil)
           _CarteDocument(
             nuit: nuit,
