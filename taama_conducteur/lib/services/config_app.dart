@@ -8,6 +8,9 @@
 // injoignable : on garde la dernière valeur confirmée (le serveur refuse de
 // toute façon un paiement en mode gratuit), gratuite par défaut. Même règle
 // pour les versions minimales : la dernière valeur confirmée est gardée.
+//
+// Fond de carte (facultatif) : map_tiles_light, map_tiles_dark et
+// carte_attribution remplacent les valeurs du build (voir CarteConfig).
 
 import 'dart:async';
 import 'dart:convert';
@@ -16,7 +19,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../carte/fond_carte.dart' show EtatFondCarte;
 import '../config/api_config.dart';
+import '../config/carte_config.dart';
 
 class ConfigApp {
   ConfigApp._();
@@ -138,6 +143,16 @@ class ConfigApp {
           jsonEncode({for (final e in cibles.entries) e.key: e.value.versJson()}),
         );
       }
+      String? texte(String cle) => donnees[cle] is String ? donnees[cle] as String : null;
+      final carteChangee = await CarteConfig.appliquerConfigDistante(
+        mapTilesLight: texte('map_tiles_light'),
+        mapTilesDark: texte('map_tiles_dark'),
+        carteAttribution: texte('carte_attribution'),
+        preferences: prefs,
+      );
+      // Nouveau fournisseur : les refus de l'ancien ne comptent plus, même si
+      // aucune carte n'est à l'écran en ce moment.
+      if (carteChangee) EtatFondCarte.reinitialiser();
     } catch (_) {
       // Injoignable, délai dépassé, réponse illisible : rien ne change.
     } finally {

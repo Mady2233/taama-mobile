@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:http/http.dart' as http;
 import 'carte/journal_sans_cle.dart';
 import 'config/api_config.dart';
+import 'config/carte_config.dart';
 import 'firebase_options.dart';
 import 'screens/splash_screen.dart';
 import 'services/api_service.dart';
@@ -46,6 +47,14 @@ Future<void> _demarrer() async {
     await ApiService.chargerTokenPersiste();
   } catch (e) {
     debugPrint('Token restore error: $e');
+  }
+
+  // Je restaure la configuration locale des tuiles cartographiques avant le
+  // premier rendu de carte, puis ConfigApp rafraîchit la config distante.
+  try {
+    await CarteConfig.chargerDepuisCache();
+  } catch (e) {
+    debugPrint('CarteConfig cache error: $e');
   }
 
   // Mode gratuit / paiement : valeur gardée tout de suite, serveur

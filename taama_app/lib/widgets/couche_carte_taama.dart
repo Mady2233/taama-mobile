@@ -516,7 +516,7 @@ class FondCarteIndisponible extends StatelessWidget {
 }
 
 /// Attribution exigée par OpenStreetMap (ODbL) et par le fournisseur du fond
-/// (texte fixé au build : CARTE_ATTRIBUTION, voir CarteConfig), TOUJOURS visible
+/// (CARTE_ATTRIBUTION au build ou config distante, voir CarteConfig), TOUJOURS visible
 /// (pas un bouton replié). À placer en dernier dans les children du
 /// FlutterMap ; `marge` la garde hors des barres et panneaux superposés.
 class AttributionCarteTaama extends StatelessWidget {
@@ -531,7 +531,7 @@ class AttributionCarteTaama extends StatelessWidget {
   final Alignment alignement;
   final EdgeInsets marge;
 
-  static const String texte = CarteConfig.attribution;
+  static String get texte => CarteConfig.attribution;
   static const EdgeInsets margeParDefaut = EdgeInsets.all(6);
   static const TextStyle _style = TextStyle(fontSize: 9.5, fontWeight: FontWeight.w600);
   static const EdgeInsets _interieur = EdgeInsets.symmetric(horizontal: 5, vertical: 2);
@@ -551,7 +551,9 @@ class AttributionCarteTaama extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
+    return ValueListenableBuilder<int>(
+      valueListenable: CarteConfig.version,
+      builder: (context, _, __) => Align(
       alignment: alignement,
       child: Padding(
         padding: marge,
@@ -574,6 +576,6 @@ class AttributionCarteTaama extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

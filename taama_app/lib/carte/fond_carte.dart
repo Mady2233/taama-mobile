@@ -1,7 +1,7 @@
-// Fond de carte Taama : tuiles du fournisseur choisi au build (CarteConfig),
-// cache disque, et « Carte indisponible » quand rien n'est configuré ou que
-// le fournisseur refuse la clé. Fichier identique dans taama_app et
-// taama_conducteur.
+// Fond de carte Taama : tuiles du fournisseur choisi au build ou pilotées à
+// distance via CarteConfig, cache disque, et « Carte indisponible » quand
+// rien n'est configuré ou que le fournisseur refuse la clé. Fichier identique
+// dans taama_app et taama_conducteur.
 //
 // À placer en PREMIER dans les children d'un FlutterMap :
 //   FondCarteTaama(nuit: nuit, apercu: true),
@@ -17,8 +17,8 @@ import '../widgets/couche_carte_taama.dart' show FondCarteIndisponible;
 
 /// Refus du fournisseur de tuiles (clé invalide ou révoquée, quota épuisé,
 /// application non autorisée) : partagé par toutes les cartes de l'app.
-/// Dure jusqu'au prochain lancement : une clé refusée ne se répare pas
-/// toute seule, et redemander chaque tuile gaspillerait les données.
+/// Dure jusqu'au prochain lancement ou jusqu'à réception d'une nouvelle
+/// configuration valide depuis le backend.
 class EtatFondCarte {
   EtatFondCarte._();
 
@@ -39,7 +39,8 @@ class EtatFondCarte {
     if (_refus >= seuilRefus) refuse.value = true;
   }
 
-  @visibleForTesting
+  /// Réinitialise le compteur de refus lorsqu'une nouvelle configuration de
+  /// tuiles est appliquée ou lors des tests.
   static void reinitialiser() {
     _refus = 0;
     refuse.value = false;
@@ -64,10 +65,10 @@ NetworkTileProvider fournisseurTuiles({http.Client? client, MapCachingProvider? 
     NetworkTileProvider(
       httpClient: client,
       // Une erreur HTTP n'est JAMAIS dessinée comme une tuile : certains
-      // fournisseurs (MapTiler) joignent à leur 403 une image « Invalid key »
-      // que flutter_map afficherait par défaut, sans jamais signaler
-      // l'erreur — EtatFondCarte ne verrait rien. Ici, toute réponse non
-      // 200 lève l'erreur, et deux 401/403 affichent « Carte indisponible ».
+      // fournisseurs joignent à leur 403 une image d'erreur que flutter_map
+      // afficherait par défaut sans signaler l'erreur à EtatFondCarte.
+      // Ici, toute réponse non 200 lève l'erreur, et deux 401/403 affichent
+      // « Carte indisponible ».
       attemptDecodeOfHttpErrorResponses: false,
       cachingProvider: cache ??
           BuiltInMapCachingProvider.getOrCreateInstance(
@@ -113,16 +114,22 @@ class FondCarteTaama extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!CarteConfig.configuree) return FondCarteIndisponible(nuit: nuit);
-    return ValueListenableBuilder<bool>(
-      valueListenable: EtatFondCarte.refuse,
-      builder: (context, refuse, _) => refuse
-          ? FondCarteIndisponible(nuit: nuit)
-          : coucheTuilesTaama(
-              url: CarteConfig.tuiles(nuit: nuit),
-              apercu: apercu,
-              hauteDensite: RetinaMode.isHighDensity(context),
-            ),
+    // La configuration peut changer pendant que la carte est affichée.
+    return ValueListenableBuilder<int>(
+      valueListenable: CarteConfig.version,
+      builder: (context, _, __) {
+        if (!CarteConfig.configuree) return FondCarteIndisponible(nuit: nuit);
+        return ValueListenableBuilder<bool>(
+          valueListenable: EtatFondCarte.refuse,
+          builder: (context, refuse, _) => refuse
+              ? FondCarteIndisponible(nuit: nuit)
+              : coucheTuilesTaama(
+                  url: CarteConfig.tuiles(nuit: nuit),
+                  apercu: apercu,
+                  hauteDensite: RetinaMode.isHighDensity(context),
+                ),
+        );
+      },
     );
   }
 }

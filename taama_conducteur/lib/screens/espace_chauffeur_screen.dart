@@ -901,7 +901,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     return PopScope(canPop: !_deconnexionEnCours, child: ecran);
   }
 
-  Widget _barreHaute(bool disponible) {
+Widget _barreHaute(bool disponible) {
     final nom = _profil?['nom']?.toString() ?? '';
     return Row(
       children: [
@@ -910,7 +910,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
             // Hauteur minimale, pas fixe : avec une police agrandie, la
             // barre grandit au lieu de déborder.
             constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+            padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(26),
@@ -951,14 +951,21 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
                             ),
                           ),
                           const SizedBox(width: 5),
-                          Text(
-                            disponible ? 'En ligne' : 'Hors ligne',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: disponible
-                                  ? Colors.green.shade700
-                                  : Colors.grey.shade600,
+                          // Flexible + ellipsis : évite un débordement horizontal
+                          // lorsque l'espace à droite est serré ou la police agrandie.
+                          Flexible(
+                            child: Text(
+                              disponible ? 'En ligne' : 'Hors ligne',
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: disponible
+                                    ? Colors.green.shade700
+                                    : Colors.grey.shade600,
+                              ),
                             ),
                           ),
                         ],
@@ -971,16 +978,22 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
           ),
         ),
         if (libelleType(_profil) case final String type) ...[
-          const SizedBox(width: 8),
-          _PuceType(texte: type, estMoto: _profil?['type_vehicule'] == 'MOTO'),
+          const SizedBox(width: 6),
+          Flexible(
+            flex: 0,
+            child: _PuceType(
+              texte: type,
+              estMoto: _profil?['type_vehicule'] == 'MOTO',
+            ),
+          ),
         ],
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         _BoutonRondBlanc(
           icone: Icons.chat_bubble_rounded,
           info: 'Messages',
           onTap: () => _ouvrir(const MesConversationsScreen()),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         _menu(),
       ],
     );
