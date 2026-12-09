@@ -46,6 +46,8 @@
 	<string>Taama Chauffeur utilise l’appareil photo pour photographier tes documents (pièce d’identité, permis, assurance), ta photo de profil et la preuve de livraison.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Taama Chauffeur accède à ta galerie pour que tu choisisses la photo de tes documents ou ta photo de profil.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>
