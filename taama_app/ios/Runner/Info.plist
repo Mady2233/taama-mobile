@@ -44,6 +44,8 @@
 	<string>Taama a besoin de l'appareil photo pour photographier ta pièce d'identité.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Taama a besoin de ta galerie pour choisir la photo de ta pièce d'identité.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
