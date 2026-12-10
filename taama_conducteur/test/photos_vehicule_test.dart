@@ -3,22 +3,17 @@
 // accepte sans les exiger, pour les apps plus anciennes ; cette version-ci
 // les envoie toujours.
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:taama_conducteur/services/api_service.dart';
 
-late Directory _dossier;
-
-File _fichier(String nom) {
-  final f = File('${_dossier.path}/$nom')..writeAsBytesSync(List.filled(64, 7));
-  return f;
-}
+Uint8List _fichier(String nom) => Uint8List.fromList(List.filled(64, 7));
 
 /// Soumet et rend le corps multipart reçu par le serveur.
-Future<String> _soumettre({File? plaque, File? vehicule}) async {
+Future<String> _soumettre({Uint8List? plaque, Uint8List? vehicule}) async {
   var corps = '';
   await http.runWithClient(() async {
     await ApiService.soumettreVerification(
@@ -37,9 +32,6 @@ Future<String> _soumettre({File? plaque, File? vehicule}) async {
 }
 
 void main() {
-  setUp(() => _dossier = Directory.systemTemp.createTempSync('taama_photos_test'));
-  tearDown(() => _dossier.deleteSync(recursive: true));
-
   test('les deux photos partent sous les noms attendus par le serveur', () async {
     final corps = await _soumettre(
       plaque: _fichier('plaque.jpg'),

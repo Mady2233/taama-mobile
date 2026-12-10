@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
@@ -315,13 +316,18 @@ class ApiService {
 
   // ─── Vérification conducteur (KYC) ────────────────────────────────────────
 
+  /// Les photos arrivent en octets, lus dès le choix : un chemin du cache
+  /// peut être vidé par Android avant l'envoi (PathNotFoundException).
+  static http.MultipartFile _photoMultipart(String champ, Uint8List octets) =>
+      http.MultipartFile.fromBytes(champ, octets, filename: '$champ.jpg');
+
   static Future<Map<String, dynamic>> soumettreVerification({
-    required File piece,
-    File? permis,
-    File? assurance,
-    File? photo,
-    File? plaquePhoto,
-    File? vehiculePhoto,
+    required Uint8List piece,
+    Uint8List? permis,
+    Uint8List? assurance,
+    Uint8List? photo,
+    Uint8List? plaquePhoto,
+    Uint8List? vehiculePhoto,
     String? numeroCaisse,
   }) async {
     final requete = http.MultipartRequest(
@@ -329,32 +335,28 @@ class ApiService {
       Uri.parse('$_baseUrl/trajets/chauffeur/soumettre-verification/'),
     );
     requete.headers.addAll(_headers..remove('Content-Type'));
-    requete.files.add(await http.MultipartFile.fromPath('piece', piece.path));
-    if (permis != null) {
-      requete.files.add(await http.MultipartFile.fromPath('permis', permis.path));
-    }
-    if (assurance != null) {
-      requete.files.add(await http.MultipartFile.fromPath('assurance', assurance.path));
-    }
-    if (photo != null) {
-      requete.files.add(await http.MultipartFile.fromPath('photo', photo.path));
-    }
+    requete.files.add(_photoMultipart('piece', piece));
+    if (permis != null) requete.files.add(_photoMultipart('permis', permis));
+    if (assurance != null) requete.files.add(_photoMultipart('assurance', assurance));
+    if (photo != null) requete.files.add(_photoMultipart('photo', photo));
     // Noms attendus par le serveur (soumettre_verification). Facultatifs
     // là-bas tant que des apps plus anciennes sont en service ; cette
     // version-ci les exige avant l'envoi.
-    if (plaquePhoto != null) {
-      requete.files.add(await http.MultipartFile.fromPath('plaque_photo', plaquePhoto.path));
-    }
-    if (vehiculePhoto != null) {
-      requete.files.add(await http.MultipartFile.fromPath('vehicule_photo', vehiculePhoto.path));
-    }
+    if (plaquePhoto != null) requete.files.add(_photoMultipart('plaque_photo', plaquePhoto));
+    if (vehiculePhoto != null) requete.files.add(_photoMultipart('vehicule_photo', vehiculePhoto));
     if (numeroCaisse != null && numeroCaisse.isNotEmpty) {
       requete.fields['numero_caisse'] = numeroCaisse;
     }
 
-    final reponseStream = await requete.send();
-    final reponse = await http.Response.fromStream(reponseStream);
-    return _traiterReponse(reponse) as Map<String, dynamic>;
+    // Six photos sur une 3G instable : 60 s, puis un message clair.
+    try {
+      final reponseStream = await requete.send().timeout(const Duration(seconds: 60));
+      final reponse = await http.Response.fromStream(reponseStream)
+          .timeout(const Duration(seconds: 30));
+      return _traiterReponse(reponse) as Map<String, dynamic>;
+    } on TimeoutException {
+      throw Exception('Envoi trop long, connexion trop lente ou coupée. Réessaie.');
+    }
   }
 
   static Future<Map<String, dynamic>> statutVerification() async {

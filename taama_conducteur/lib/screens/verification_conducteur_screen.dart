@@ -18,7 +18,7 @@
 //   d'accès caméra/galerie géré (plus de crash), numéro de caisse limité à
 //   30 caractères, plus d'emoji dans les textes.
 
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:image_picker/image_picker.dart';
@@ -45,14 +45,14 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
   bool _aPhotoProfil = false;
   String _motifRefus = '';
 
-  File? _piece;
-  File? _permis;
-  File? _assurance;
-  File? _photo;
+  Uint8List? _piece;
+  Uint8List? _permis;
+  Uint8List? _assurance;
+  Uint8List? _photo;
   // Demandées à tous, moto comprise : la plaque saisie se vérifie sur
   // photo, et le véhicule permet de reconnaître ce qui roule vraiment.
-  File? _plaque;
-  File? _vehicule;
+  Uint8List? _plaque;
+  Uint8List? _vehicule;
   final TextEditingController _controleurNumeroCaisse = TextEditingController();
 
   final ImagePicker _picker = ImagePicker();
@@ -111,7 +111,7 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
     }
   }
 
-  Future<void> _choisirPhoto(void Function(File) onChoisie) async {
+  Future<void> _choisirPhoto(void Function(Uint8List) onChoisie) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
@@ -164,9 +164,20 @@ class _EcranVerificationConducteurState extends State<EcranVerificationConducteu
       return;
     }
     if (image == null || !mounted) return;
+    // Lue tout de suite : le fichier du cache peut disparaître avant l'envoi.
+    final Uint8List octets;
+    try {
+      octets = await image.readAsBytes();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text("Cette photo n'a pas pu être lue. Reprends-la."),
+      ));
+      return;
+    }
+    if (!mounted) return;
     HapticFeedback.selectionClick();
-    final fichier = File(image.path);
-    setState(() => onChoisie(fichier));
+    setState(() => onChoisie(octets));
   }
 
   Future<void> _soumettre() async {
@@ -697,7 +708,7 @@ class _CarteDocument extends StatelessWidget {
   final IconData icone;
   final String titre;
   final String aide;
-  final File? photo;
+  final Uint8List? photo;
   final VoidCallback onTap;
 
   @override
@@ -735,13 +746,13 @@ class _CarteDocument extends StatelessWidget {
                   duration: duree,
                   transitionBuilder: (enfant, a) => ScaleTransition(scale: a, child: enfant),
                   child: ClipRRect(
-                    key: ValueKey(photo?.path ?? 'vide'),
+                    key: ValueKey(photo == null ? 'vide' : identityHashCode(photo)),
                     borderRadius: BorderRadius.circular(12),
                     child: SizedBox(
                       width: 72,
                       height: 72,
                       child: fourni
-                          ? Image.file(
+                          ? Image.memory(
                               photo!,
                               fit: BoxFit.cover,
                               // Décode une vignette, pas la photo entière.
