@@ -809,6 +809,10 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
   @override
   Widget build(BuildContext context) {
     final disponible = _profil?['disponible'] as bool? ?? false;
+    // Occupé sur une course : le serveur le tient « non disponible », mais il
+    // n'est pas hors ligne.
+    final enCourse = !disponible &&
+        _demandesAssignees.any((d) => d['statut'] == 'en_route' || d['statut'] == 'client_a_bord');
     final hautSecurite = MediaQuery.paddingOf(context).top;
     // Attribution OSM/MapTiler en haut à gauche, sous la barre flottante :
     // la feuille du bas (qui monte et descend) ne la recouvre jamais.
@@ -883,7 +887,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                child: _barreHaute(disponible),
+                child: _barreHaute(disponible, enCourse),
               ),
             ),
           ),
@@ -918,7 +922,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     return PopScope(canPop: !_deconnexionEnCours, child: ecran);
   }
 
-Widget _barreHaute(bool disponible) {
+Widget _barreHaute(bool disponible, bool enCourse) {
     final nom = _profil?['nom']?.toString() ?? '';
     return Row(
       children: [
@@ -964,7 +968,9 @@ Widget _barreHaute(bool disponible) {
                             height: 8,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: disponible ? Colors.green : Colors.grey.shade400,
+                              color: disponible
+                                  ? Colors.green
+                                  : (enCourse ? CouleursTaama.terreCuite : Colors.grey.shade400),
                             ),
                           ),
                           const SizedBox(width: 5),
@@ -972,7 +978,7 @@ Widget _barreHaute(bool disponible) {
                           // lorsque l'espace à droite est serré ou la police agrandie.
                           Flexible(
                             child: Text(
-                              disponible ? 'En ligne' : 'Hors ligne',
+                              disponible ? 'En ligne' : (enCourse ? 'En course' : 'Hors ligne'),
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.ellipsis,
@@ -981,7 +987,7 @@ Widget _barreHaute(bool disponible) {
                                 fontWeight: FontWeight.w700,
                                 color: disponible
                                     ? Colors.green.shade700
-                                    : Colors.grey.shade600,
+                                    : (enCourse ? CouleursTaama.terreCuite : Colors.grey.shade600),
                               ),
                             ),
                           ),
