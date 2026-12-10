@@ -363,19 +363,21 @@ class _EcranOnboardingState extends State<EcranOnboarding>
                                 textAlign: TextAlign.center,
                               ),
 
-                              const SizedBox(height: 6),
+                              if (data.descBambara.isNotEmpty) ...[
+                                const SizedBox(height: 6),
 
-                              // Description Bambara
-                              Text(
-                                data.descBambara,
-                                style: TextStyle(
-                                  color: data.accentColor.withValues(alpha: 0.9),
-                                  fontSize: 12,
-                                  fontStyle: FontStyle.italic,
-                                  height: 1.3,
+                                // Description Bambara
+                                Text(
+                                  data.descBambara,
+                                  style: TextStyle(
+                                    color: data.accentColor.withValues(alpha: 0.9),
+                                    fontSize: 12,
+                                    fontStyle: FontStyle.italic,
+                                    height: 1.3,
+                                  ),
+                                  textAlign: TextAlign.center,
                                 ),
-                                textAlign: TextAlign.center,
-                              ),
+                              ],
                             ],
                           ),
                         ),
