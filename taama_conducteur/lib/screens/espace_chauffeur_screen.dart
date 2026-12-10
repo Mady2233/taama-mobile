@@ -514,6 +514,8 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     // En ligne : c'est le moment où les notifications servent (demandes de
     // course). Demandée ici, jamais au lancement ; un refus ne bloque rien.
     await NotificationService.demanderPermissionSiBesoin();
+    // Réponse donnée : le bandeau « Notifications coupées » se met à jour.
+    unawaited(_verifierSonnerie());
     await _serviceLocalisationGenerale.demarrerSuiviPositionEnLigne();
   }
 
@@ -594,6 +596,9 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
       setState(() => _profil?['disponible'] = nouvelleDisponibilite);
 
       if (nouvelleDisponibilite) {
+        // Passage en ligne par le bouton : la permission est demandée ici
+        // aussi (Android 13+), puis le bandeau est relu.
+        await NotificationService.demanderPermissionSiBesoin();
         unawaited(_verifierSonnerie());
         // En ligne : le jeton de notification est réenregistré, pour que les
         // sonneries de course arrivent.
