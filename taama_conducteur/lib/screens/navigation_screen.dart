@@ -37,6 +37,7 @@ import '../theme/couleurs_taama.dart';
 import '../services/annulations_course.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
+import '../services/fin_de_course.dart';
 import '../services/geometrie_itineraire.dart';
 import '../widgets/couche_carte_taama.dart';
 import '../carte/fond_carte.dart';
@@ -681,6 +682,8 @@ class _EcranNavigationState extends State<EcranNavigation> {
     _terminaisonEnCours = true;
     try {
       await ApiService.terminerCourse(widget.demandeId);
+      // Avant le « mounted » : la course est finie même si cet écran est fermé.
+      FinDeCourse.signaler();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Course terminée avec succès.')),

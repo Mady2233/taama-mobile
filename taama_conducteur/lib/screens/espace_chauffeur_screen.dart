@@ -24,6 +24,7 @@ import '../services/politique_confidentialite.dart';
 import '../services/config_app.dart';
 import '../services/deconnexion.dart';
 import '../services/deconnexion_chauffeur.dart';
+import '../services/fin_de_course.dart';
 import '../services/fin_de_session.dart';
 import '../services/demande_entrante_navigator.dart';
 import '../services/location_service.dart';
@@ -137,6 +138,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ConfigApp.paiementActif.addListener(_surChangementPaiement);
+    FinDeCourse.version.addListener(_surFinDeCourse);
     _chargerProfil();
     _chargerSolde();
     _rafraichirTout();
@@ -166,6 +168,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ConfigApp.paiementActif.removeListener(_surChangementPaiement);
+    FinDeCourse.version.removeListener(_surFinDeCourse);
     _polling.suspendre();
     for (final cle in LocationService.coursesSuivies) {
       // Les livraisons (« courier_gps_… ») sont arrêtées par leur propre écran.
@@ -176,6 +179,14 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
     _carte.dispose();
     SonnerieService.instance.arreter();
     super.dispose();
+  }
+
+  /// Course terminée : gains, nombre de courses et disponibilité sont relus
+  /// tout de suite. Le serveur a déjà remis le chauffeur disponible.
+  void _surFinDeCourse() {
+    if (!mounted) return;
+    _chargerGainsDuJour();
+    _rafraichirTout();
   }
 
   /// Totaux du jour (heure du téléphone, celle de Bamako), calculés par le
@@ -448,6 +459,7 @@ class _EcranEspaceChauffeurState extends State<EcranEspaceChauffeur>
       if (!mounted) return;
       setState(() {
         _profil?['disponible'] = profil['disponible'];
+        _profil?['nombre_courses'] = profil['nombre_courses'];
         // Photo changée sur l'écran Profil ou lors de la vérification : la
         // barre du haut suit sans requête de plus.
         _profil?['photo_profil'] = profil['photo_profil'];
